@@ -61,6 +61,12 @@ export class Hand {
   private ctx: HandContext | null = null;
   private selected: number | null = null;
   private drag: { uid: number; el: HTMLElement; startX: number; startY: number; dx: number; dy: number; active: boolean; pointer: number } | null = null;
+  /**
+   * A card dropped on the table that waits there, where it was let go, until
+   * the game plays it (it then flies on from that spot) or refuses it (it then
+   * glides back into the hand).
+   */
+  private held: { uid: number; el: HTMLElement } | null = null;
   /** Where new cards fly in from (the deck), in CSS px. */
   deckPoint = { x: 0, y: 0 };
   /**
@@ -120,6 +126,7 @@ export class Hand {
     const index = this.slots.findIndex((s) => s.uid === uid);
     if (index < 0) return null;
     const [slot] = this.slots.splice(index, 1);
+    if (this.held?.uid === uid) this.held = null;
     this.hidePreview(uid);
     if (this.selected === uid) this.select(null);
     this.layout();
@@ -170,6 +177,9 @@ export class Hand {
     }
     if (this.preview && !this.slots.some((s) => s.el === this.preview!.source)) this.hidePreview();
     if (this.selected !== null && !this.slots.some((s) => s.uid === this.selected)) this.select(null);
+    // The dropped card is gone, or the player can act again without it having
+    // been played (the play was refused): it goes back into the hand.
+    if (this.held && (!this.slots.some((s) => s.el === this.held!.el) || ctx.canAct)) this.release();
     this.refreshStates();
     this.layout();
   }
@@ -236,7 +246,8 @@ export class Hand {
       slot.el.style.setProperty('--y', `${y + lifted}px`);
       slot.el.style.setProperty('--r', `${rot}deg`);
       slot.el.style.zIndex = String(slot.uid === this.selected ? 50 : 10 + i);
-      if (!this.drag || this.drag.uid !== slot.uid || !this.drag.active) slot.el.style.transform = '';
+      const dragged = this.drag?.active && this.drag.uid === slot.uid;
+      if (!dragged && this.held?.el !== slot.el) slot.el.style.transform = '';
       slot.el.classList.toggle('selected', slot.uid === this.selected);
     });
   }
@@ -391,8 +402,29 @@ export class Hand {
     this.el.classList.remove('has-drag');
     this.el.dataset.drop = '';
     const zone = cancelled ? null : this.dropZone(e.clientY);
-    d.el.style.transform = '';
-    if (zone === 'play') this.onPlay(d.uid);
+    if (zone !== 'play') {
+      d.el.style.transform = '';
+      return;
+    }
+    // The card stays where it was let go (in pixels, so a new layout of the
+    // hand cannot move it) and the played card flies on from there.
+    const x = parseFloat(d.el.style.getPropertyValue('--x')) || 0;
+    const y = parseFloat(d.el.style.getPropertyValue('--y')) || 0;
+    d.el.style.transform = `translate(${x + d.dx}px, ${y + d.dy}px) scale(1.08)`;
+    d.el.classList.add('held');
+    this.held = { uid: d.uid, el: d.el };
+    this.onPlay(d.uid);
+    // Not sent (it cannot be played now, or the board is busy): back to the hand.
+    if (this.held?.el === d.el && this.ctx?.canAct) this.release();
+  }
+
+  /** The dropped card glides back to its place in the hand. */
+  private release(): void {
+    const held = this.held;
+    if (!held) return;
+    this.held = null;
+    held.el.classList.remove('held');
+    held.el.style.transform = '';
   }
 
   /** Dragging only plays: discarding is done from the big card view or with the Delete key. */
