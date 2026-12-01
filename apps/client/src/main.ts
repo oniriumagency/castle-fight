@@ -16,6 +16,7 @@ import '@fontsource/grenze-gotisch/800.css';
 import './styles/base.css';
 import './styles/card.css';
 import './styles/screens.css';
+import './styles/deck.css';
 import './styles/board.css';
 import './styles/materials.css';
 import './styles/campaign.css';

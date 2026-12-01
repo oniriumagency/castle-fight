@@ -77,10 +77,10 @@ Un parche es un JSON con los números a probar (formato en `scripts/patch.ts`). 
 ```sh
 pnpm --filter @cardcraft-castles/ai decks score --games 8000 --seed s1 --out s1.json   # qué vale una copia más de cada carta, por héroe
 pnpm --filter @cardcraft-castles/ai decks show --scores s1.json
-pnpm --filter @cardcraft-castles/ai decks eval --scores s1.json --hero mariscal --size 40 --caps 2,1,1,1
+pnpm --filter @cardcraft-castles/ai decks eval --scores s1.json --hero mariscal --size 40 --caps 5,5,5,5
 ```
 
-`eval` arma el mejor mazo que sugieren las notas dentro de esos límites y lo mide contra el mazo común, contra sí mismo (duración de la partida) y contra mazos legales armados al azar. Con 40 cartas, 2 copias de cada común y 1 del resto, las partidas entre dos mazos afinados duran unos 20 turnos (13 con el Mariscal); con 30 cartas y las copias del mazo común (4/3/2/1) duran unos 10.
+`eval` arma el mejor mazo que sugieren las notas dentro de esos límites y lo mide contra el mazo común, contra sí mismo (duración de la partida) y contra mazos legales armados al azar. Con 40 cartas, 2 copias de cada común y 1 del resto, las partidas entre dos mazos afinados duran unos 20 turnos (13 con el Mariscal); con 30 cartas y las copias del mazo común (4/3/2/1) duran unos 10. La regla elegida es de 40 a 60 cartas y hasta 5 copias de cualquier carta (`--caps 5,5,5,5`), con la que duran unos 13.
 
 ### Estado actual
 
