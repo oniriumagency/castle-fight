@@ -8,6 +8,8 @@ El modo Campaña. Todo lo que no es pantalla vive aquí: el mapa, el progreso, l
 
 Reglas que solo valen dentro de la campaña: se empieza con la Arquitecta y 18 cartas comunes; los capitanes no tienen pasiva ni definitiva; la definitiva del jugador despierta al tomar el primer castillo; las partidas no cuentan para el récord.
 
+El mazo: desde la primera recompensa el jugador arma su mazo con las reglas del motor (`DECK_RULES`: de 40 a 60 cartas, hasta 5 copias). `playerDeck` devuelve el guardado, ajustado a lo que aún tiene, o el recomendado (`defaultDeck`, 54 cartas). El rival lleva un mazo del mismo tamaño: hasta un tercio son cartas de su reino, las más fuertes primero, y el resto es el mazo del jugador sin sus peores cartas (`rivalDeck`).
+
 ```sh
 pnpm --filter @cardcraft-castles/campaign test
 pnpm --filter @cardcraft-castles/campaign sim -- --games 40 --difficulty normal

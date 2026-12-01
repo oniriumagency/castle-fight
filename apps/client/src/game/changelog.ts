@@ -39,6 +39,30 @@ const cost = (from: number, to: number): LocalizedText => ({ es: `Coste ${from} 
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    id: '2026-12-01',
+    date: { es: '1 de diciembre de 2026', en: 'December 1, 2026' },
+    title: { es: 'Tu mazo, a tu manera', en: 'Your deck, your way' },
+    lead: {
+      es: 'En la Campaña ya no llevas todas tus cartas a la batalla: ahora eliges cuáles forman tu mazo.',
+      en: 'In the Campaign you no longer take every card into battle: now you choose which ones make your deck.',
+    },
+    sections: [
+      {
+        icon: 'scroll',
+        title: { es: 'El editor de mazos', en: 'The deck builder' },
+        body: {
+          es: 'Se abre al ganar tus primeras cartas de recompensa, con el botón Mazo del mapa. Mary te lo enseña la primera vez.',
+          en: 'It opens once you win your first reward cards, from the Deck button on the map. Mary shows you around the first time.',
+        },
+        points: [
+          { icon: 'book', text: { es: 'Un mazo lleva <b>de 40 a 60 cartas</b> y hasta <b>5 copias</b> de la misma.', en: 'A deck holds <b>40 to 60 cards</b> and up to <b>5 copies</b> of the same one.' } },
+          { icon: 'combo', text: { es: '<b>Completar</b> rellena los huecos y <b>Recomendado</b> te arma un mazo entero si no quieres pensarlo.', en: '<b>Fill</b> tops the deck up and <b>Recommended</b> builds a whole deck if you would rather not think about it.' } },
+          { icon: 'sword', text: { es: 'Los rivales de la Campaña siguen las mismas reglas: su mazo tiene tantas cartas como el tuyo.', en: 'Campaign rivals follow the same rules: their deck has as many cards as yours.' } },
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-11-21',
     date: { es: '21 de noviembre de 2026', en: 'November 21, 2026' },
     title: { es: 'Héroes en equilibrio', en: 'Heroes in balance' },

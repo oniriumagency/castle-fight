@@ -1,4 +1,4 @@
-import { getCard, getHero, type HeroId } from '@cardcraft-castles/engine';
+import { getCard, getHero, type CardId, type HeroId } from '@cardcraft-castles/engine';
 import { openCredits } from '../credits';
 import { copyText } from '../../app/platform';
 import {
@@ -20,6 +20,12 @@ import {
   TIPS,
   attackable,
   castleOpen,
+  collection,
+  deckBuilderOpen,
+  defaultDeck,
+  markSeen,
+  setDeck,
+  STARTING_CARDS,
   awakeningLines,
   battleSetup,
   fallLines,
@@ -51,6 +57,7 @@ import { attachCardZoom } from '../../ui/cardZoom';
 import { clickOn, createCoach, type CoachStep } from '../../ui/coach';
 import { tutorial } from '../../game/tutorial';
 import { cardFace } from '../../ui/card';
+import { openDeckEditor, type DeckEditor } from '../deckEditor';
 import { SCENE_ART, captainArt, captainTitle, playDialogue, possessedArt } from './dialogue';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -430,6 +437,70 @@ export function campaignScreen(after: BattleOutcome | null = null, retry = false
     tutorial.mark('map');
   };
 
+  // ---------------------------------------------------------------------------
+  // The player's deck
+  // ---------------------------------------------------------------------------
+  /** Reward cards the player has not seen in the editor yet. */
+  const freshCards = (s: CampaignSave): CardId[] => s.unlocked.filter((id) => !STARTING_CARDS.includes(id) && !s.seen.includes(`deck-card:${id}`));
+
+  const openDeck = (): DeckEditor | null => {
+    if (!save) return null;
+    const fresh = new Set(freshCards(save));
+    // Opening the editor is seeing the new cards: the ribbon shows this once.
+    for (const id of fresh) save = markSeen(save, `deck-card:${id}`);
+    if (fresh.size) saveCampaign(save);
+    const current = save;
+    return openDeckEditor({
+      owned: collection(current),
+      deck: playerDeck(current),
+      fresh,
+      recommended: () => defaultDeck(current),
+      onSave: (deck) => {
+        save = setDeck(loadCampaign() ?? current, deck);
+        saveCampaign(save);
+      },
+      onClose: () => build(),
+    });
+  };
+
+  /**
+   * The first reward cards are in: Mary walks the player through the editor
+   * (add a card, take one out, the limits, save). A campaign from before the
+   * editor existed gets a single line pointing at the button instead.
+   */
+  const deckTutorial = async (): Promise<void> => {
+    if (!save || !deckBuilderOpen(save) || tutorial.tipSeen('deck')) return;
+    const button = (): Element | null => el.querySelector('.campaign-deck-btn');
+    const veteran = save.wins > 1;
+    // Skipping here only skips this guide: the rest of the tutorial is not the player's to lose.
+    const coach = createCoach();
+    tutorial.markTip('deck');
+    if (veteran) {
+      await coach.show({ target: button, text: t('tutDeckVeteran'), passThrough: true });
+      coach.close();
+      return;
+    }
+    if (!(await coach.show({ target: button, text: t('tutDeckOpen'), gesture: 'tap', until: clickOn(button) }))) return;
+    // The click opens the editor (the button's own handler, which may run after ours); find it.
+    await new Promise((r) => requestAnimationFrame(r));
+    const editor = document.querySelector('.deck-editor');
+    if (!editor) return coach.close();
+    const inside = (selector: string) => (): Element | null => editor.querySelector(selector);
+    const freshTile = (): Element | null => editor.querySelector('.deck-tile:has(.deck-tile-new):not(.in)') ?? editor.querySelector('.deck-tile:has(.deck-tile-new)');
+    const steps: CoachStep[] = [
+      { target: inside('.deck-grid'), text: t('tutDeckCollection'), pad: 4 },
+      { target: freshTile, text: t('tutDeckAdd'), gesture: 'tap', pad: 10, until: clickOn(freshTile) },
+      { target: inside('.deck-list'), text: t('tutDeckList'), passThrough: true, pad: 4, until: clickOn(inside('.deck-rows')) },
+      { target: inside('.deck-counter'), text: t('tutDeckRules') },
+      { target: () => (editor.querySelector('.deck-curve')?.getBoundingClientRect().width ? editor.querySelector('.deck-curve') : editor.querySelector('.deck-schools')), text: t('tutDeckBalance') },
+      { target: inside('.deck-save'), text: t('tutDeckSave'), passThrough: true },
+    ];
+    for (const step of steps) {
+      if (!editor.isConnected || !(await coach.show(step))) break;
+    }
+    coach.close();
+  };
+
   /** Once, after the first ally joins: the hero picker. */
   const alliesTip = async (): Promise<void> => {
     if (!save || save.allies.length < 2 || tutorial.tipSeen('allies')) return;
@@ -556,7 +627,14 @@ export function campaignScreen(after: BattleOutcome | null = null, retry = false
         'div.campaign-stats',
         null,
         h('span', null, t('campaignProgress', { n: conquered, total })),
-        h('span', null, t('campaignDeck', { n: playerDeck(save).length })),
+        deckBuilderOpen(save)
+          ? h(
+              'button.btn.campaign-deck-btn',
+              { type: 'button', class: freshCards(save).length ? 'fresh' : '', title: t('campaignDeckBtnHint'), onclick: () => (audio.play('uiClick'), void openDeck()) },
+              html(iconSvg('scroll')),
+              t('campaignDeckBtn', { n: playerDeck(save).length }),
+            )
+          : h('span', null, t('campaignDeck', { n: playerDeck(save).length })),
         h(
           'span.campaign-allies',
           { title: t('campaignAllies') },
@@ -606,6 +684,7 @@ export function campaignScreen(after: BattleOutcome | null = null, retry = false
         const lines = scenesAfter(save, after);
         void playDialogue(lines, after.won && getTerritory(after.territory).kind === 'final' ? SCENE_ART.epilogue : undefined).then(async () => {
           await menuTip();
+          await deckTutorial();
           await alliesTip();
         });
       } else if (save && !save.seen.includes('prologue')) {
@@ -618,7 +697,7 @@ export function campaignScreen(after: BattleOutcome | null = null, retry = false
           await mapTutorial();
         })();
       } else if (save && !tutorial.done('map')) void mapTutorial();
-      else void menuTip();
+      else void menuTip().then(deckTutorial);
     },
     resize() {
       requestAnimationFrame(() => battlefield().layout());

@@ -92,3 +92,4 @@ export {
 } from './simulator';
 
 export { hashSeed, nextRandom, randomInt, randomPick, shuffle, type RngHolder } from './rng';
+export { DECK_RULES, cardPower, completeDeck, deckProblems, fitDeck, isLegalDeck, maxCopiesOf, type CompleteOptions, type DeckProblem, type DeckRules } from './deck';
