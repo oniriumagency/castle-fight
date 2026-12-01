@@ -6,6 +6,9 @@
  *       Random 40-card decks against each other; what one more copy of each
  *       card is worth to each hero (percentage points of win rate).
  *
+ *   tsx scripts/decks.ts power --scores a.json,b.json
+ *       Writes those scores, averaged over the heroes, to the engine (`CARD_POWER`).
+ *
  *   tsx scripts/decks.ts eval --scores scores.json --hero mariscal --size 30 --caps 4,3,2,1 [--climb 40] [--games 1200]
  *       The best deck those scores suggest under the limits (optionally improved
  *       by trial and error), measured against the common deck and against itself.
@@ -233,7 +236,18 @@ else if (mode === 'show') {
     console.log('  + ' + ranked.slice(0, 12).map((id) => `${id} ${scores[h]![id]!.toFixed(1)}`).join(', '));
     console.log('  - ' + ranked.slice(-8).map((id) => `${id} ${scores[h]![id]!.toFixed(1)}`).join(', '));
   }
+} else if (mode === 'power') {
+  // One number per card for the deck builder: the average over the heroes, in tenths of a point.
+  const scores = loadScores(arg('scores', 'scores.json').split(','));
+  const lines = cardIds.map((id) => {
+    const mean = heroes.reduce((sum, h) => sum + scores[h]![id]!, 0) / heroes.length;
+    return `  '${id}': ${Math.round(mean * 10)},`;
+  });
+  writeFileSync(
+    arg('out', '../engine/src/data/cardPower.ts'),
+    `import type { CardId } from '../types';\n\n/**\n * How much one more copy of each card helps a deck win, in tenths of a point of\n * win rate, averaged over the heroes. Measured, not designed: written by\n * \`pnpm --filter @cardcraft-castles/ai decks power\` from games between random\n * decks. The deck builder uses it to suggest cards; a card missing here counts as 0.\n */\nexport const CARD_POWER: Partial<Record<CardId, number>> = {\n${lines.join('\n')}\n};\n`,
+  );
 } else {
-  console.error('Usage: decks.ts score|eval|show (see the top of the file)');
+  console.error('Usage: decks.ts score|eval|show|power (see the top of the file)');
   process.exit(1);
 }
