@@ -628,3 +628,25 @@
     height: 28px;
   }
 }
+
+/* A narrow phone on its side: the cost curve gives its room to the buttons. */
+@media (max-height: 520px) and (max-width: 900px) {
+  .deck-curve {
+    display: none;
+  }
+
+  .deck-head {
+    gap: 8px;
+  }
+
+  .deck-actions .btn {
+    padding: 0.2em 0.55em;
+    letter-spacing: 0;
+  }
+}
+
+@media (max-height: 520px) and (max-width: 700px) {
+  .deck-counter span {
+    display: none;
+  }
+}
