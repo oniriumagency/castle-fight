@@ -9,7 +9,7 @@
     "secondPlayerWall": 7,
     "multiSeatWall": 3,
     "handSize": 6,
-    "turnSeconds": 30,
+    "turnSeconds": 60,
     "maxEnchantments": 2,
     "eventEveryRounds": 4
   },
