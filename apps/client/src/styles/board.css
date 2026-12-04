@@ -264,6 +264,11 @@
   transition: border-color 0.3s, box-shadow 0.3s;
 }
 
+/* A panel whose hero is talking rises above the others, so its bubble is never hidden under the next panel. */
+.side:has(.emote-bubble.show) {
+  z-index: 12;
+}
+
 .side-0 {
   left: max(8px, var(--safe-l));
 }
