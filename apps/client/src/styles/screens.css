@@ -83,35 +83,18 @@
   color: var(--gold);
 }
 
-.logo-emblem {
-  width: 52px;
-  height: auto;
-  filter: drop-shadow(0 0 14px rgb(255 190 80 / 45%));
-}
-
 .logo h1 {
   display: flex;
-  flex-direction: column;
-  align-items: center;
+  justify-content: center;
 }
 
-.logo-main {
-  font-size: clamp(2.3rem, 6vw, 3.6rem);
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  background: linear-gradient(180deg, #fff6d0 10%, #f3c766 45%, #b8741c 90%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 3px 0 #2a1606) drop-shadow(0 0 18px rgb(255 170 60 / 35%));
-}
-
-.logo-sub {
-  font-size: clamp(1rem, 2.4vw, 1.35rem);
-  letter-spacing: 0.5em;
-  margin-right: -0.5em;
-  text-transform: uppercase;
-  color: var(--gold-l);
+/* The official logo, in the brand orange, lifted off the battlefield by a dark edge and a soft glow. */
+.game-logo {
+  display: block;
+  width: clamp(200px, 21vw, 300px);
+  height: auto;
+  color: var(--brand-orange);
+  filter: drop-shadow(0 2px 0 #2a1606) drop-shadow(0 0 16px rgb(0 0 0 / 55%)) drop-shadow(0 0 22px rgb(255 170 60 / 28%));
 }
 
 .tagline {
@@ -323,8 +306,8 @@
     grid-row: 1;
   }
 
-  .logo-emblem {
-    width: 40px;
+  .game-logo {
+    width: clamp(110px, 34vh, 160px);
   }
 
   .nick {
@@ -1132,9 +1115,12 @@ input.shake {
     display: none;
   }
 
-  .logo-emblem,
   .tagline {
     display: none;
+  }
+
+  .game-logo {
+    width: 104px;
   }
 
   .menu-tools .btn {

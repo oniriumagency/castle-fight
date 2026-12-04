@@ -21,6 +21,7 @@ import { escapeHtml, h, html } from '../app/dom';
 import { L, locale, t } from '../app/i18n';
 import { settings } from '../app/settings';
 import { SCHOOL_EMBLEM, artUrl, emblemSvg, iconSvg, watchArt } from './assets';
+import { logoMarkSvg } from './logo';
 
 /**
  * Card faces drawn in DOM/CSS, following the approved frame design: metal
@@ -660,7 +661,8 @@ export function twilightCard(name: string, kind: string, text: string, opts: Car
   return el;
 }
 
-const EMBLEM = `<svg class="emblem" viewBox="0 0 120 150" fill="none" stroke="#e3b656" stroke-width="2.5" stroke-linejoin="round"><path d="M60 4l52 71-52 71L8 75z"/><path d="M60 22l38 53-38 53-38-53z" stroke-width="1.2"/><path d="M42 104V62h-5V46h8v6h7v-6h16v6h7v-6h8v16h-5v42z" fill="#e3b656" fill-opacity=".18"/><path d="M54 104V88a6 6 0 0112 0v16"/><path d="M60 46V30l12 5-12 5"/></svg>`;
+/** The castle of the official logo, on the back of every card. */
+const EMBLEM = logoMarkSvg('emblem');
 
 export function cardBack(opts: CardOptions = {}): HTMLDivElement {
   const el = frame('back', { ...opts, calm: true });
