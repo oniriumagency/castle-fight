@@ -12,7 +12,8 @@ import { createCoach, type Coach, type CoachStep } from '../../ui/coach';
  * the Twilight Fury, an enchantment, the ultimate). Returns a function that stops it.
  */
 export function startBattleGuide(session: MatchSession, root: HTMLElement, opts: { firstBattle: boolean }): () => void {
-  const me = 0;
+  // The local player's seat (online it can be any); their side of the board is always side 0.
+  let me = 0;
   let view: PlayerView | null = null;
   let stopped = false;
   type Waiter = { test: (view: PlayerView, events: GameEvent[]) => boolean; resolve: () => void };
@@ -177,6 +178,7 @@ export function startBattleGuide(session: MatchSession, root: HTMLElement, opts:
   unsubscribe = session.subscribe((e) => {
     if (e.type !== 'state') return;
     view = e.view;
+    me = e.view.viewer;
     for (const w of [...waiters]) {
       if (w.test(e.view, e.events)) {
         waiters.delete(w);

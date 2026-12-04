@@ -12,6 +12,8 @@ interface Flags {
   skipped?: boolean;
 }
 
+import { gamesOf, loadRecord } from './record';
+
 const KEY = 'cardcraft-castles:tutorial';
 
 function load(): Flags {
@@ -50,6 +52,16 @@ export const tutorial = {
     const f = load();
     if (!f.tips.includes(id)) f.tips.push(id);
     store(f);
+  },
+  /**
+   * The player's very first game, whatever the mode (quick game, online, an
+   * invite link...): the guided battle is shown there as in the campaign.
+   * Someone with games in their record (from before the tutorial) is not new.
+   */
+  firstGame(): boolean {
+    if (this.done('battle')) return false;
+    const record = loadRecord();
+    return gamesOf(record.online) + gamesOf(record.ai) === 0;
   },
   /** "Skip tutorial": nothing more is explained. */
   skipAll(): void {
