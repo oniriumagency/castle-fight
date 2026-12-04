@@ -1,4 +1,4 @@
-import { CARDS, GAME_TITLE } from '@cardcraft-castles/engine';
+import { CARDS } from '@cardcraft-castles/engine';
 import { h, html } from '../app/dom';
 import { t } from '../app/i18n';
 import type { Screen } from '../app/router';
@@ -7,6 +7,7 @@ import { settings } from '../app/settings';
 import { battlefield } from '../app/stage';
 import { audio } from '../fx/audio';
 import { iconSvg, type IconName } from '../ui/assets';
+import { logoSvg } from '../ui/logo';
 import { cardFace } from '../ui/card';
 import { skyFor } from '../ui/theme';
 import { hasSavedGame } from '../game/localSession';
@@ -91,7 +92,6 @@ export function menuScreen(): Screen {
     });
     nickname.addEventListener('change', () => settings.set({ nickname: nickname.value.trim().slice(0, 20) }));
 
-    const [first, second] = GAME_TITLE.split(':');
     const nextLocale = settings.get().locale === 'es' ? 'en' : 'es';
     el.replaceChildren(
       // Top right: help, news, settings, language and sound, as icons.
@@ -135,10 +135,7 @@ export function menuScreen(): Screen {
         h(
           'header.logo',
           null,
-          html(
-            '<svg class="logo-emblem" viewBox="0 0 120 150" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M60 4l52 71-52 71L8 75z"/><path d="M60 22l38 53-38 53-38-53z" stroke-width="1.4"/><path d="M42 104V62h-5V46h8v6h7v-6h16v6h7v-6h8v16h-5v42z" fill="currentColor" fill-opacity=".22"/><path d="M54 104V88a6 6 0 0112 0v16"/><path d="M60 46V30l12 5-12 5"/></svg>',
-          ),
-          h('h1', null, h('span.logo-main', null, first), h('span.logo-sub', null, (second ?? '').trim())),
+          h('h1', null, html(logoSvg())),
           h('p.tagline', null, t('tagline')),
         ),
         showcase(),
