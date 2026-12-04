@@ -133,6 +133,8 @@ const STRINGS = {
   confirm: { es: 'Confirmar', en: 'Confirm' },
   cancel: { es: 'Cancelar', en: 'Cancel' },
   version: { es: 'Versión preliminar', en: 'Preview build' },
+  madeBy: { es: 'Un juego de', en: 'A game by' },
+  visitStudio: { es: 'Onirium Agency: visita nuestra web y contáctanos', en: 'Onirium Agency: visit our website and get in touch' },
 
   // Reports and suggestions (button at the bottom left)
   feedbackButton: { es: 'Reportar un error o enviar una sugerencia', en: 'Report a bug or send a suggestion' },

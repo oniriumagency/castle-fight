@@ -7,7 +7,7 @@ import { settings } from '../app/settings';
 import { battlefield } from '../app/stage';
 import { audio } from '../fx/audio';
 import { iconSvg, type IconName } from '../ui/assets';
-import { logoSvg } from '../ui/logo';
+import { logoSvg, oniriumLogoSvg } from '../ui/logo';
 import { cardFace } from '../ui/card';
 import { skyFor } from '../ui/theme';
 import { hasSavedGame } from '../game/localSession';
@@ -68,6 +68,25 @@ function toolButton(icon: IconName, label: string, onClick: () => void, tag?: st
     },
     html(iconSvg(icon)),
     tag ? h('span.tool-tag', null, tag) : null,
+  );
+}
+
+/** "A game by Onirium" in the bottom right corner, a link to the studio's website (new tab). */
+function studioLink(): HTMLElement {
+  const href = settings.get().locale === 'en' ? 'https://onirium.agency/en/' : 'https://onirium.agency/';
+  return h(
+    'a.studio-link',
+    {
+      href,
+      target: '_blank',
+      rel: 'noopener',
+      title: t('visitStudio'),
+      'aria-label': t('visitStudio'),
+      onclick: () => audio.play('uiClick'),
+      onpointerenter: () => audio.play('uiHover'),
+    },
+    h('span.studio-by', null, t('madeBy')),
+    html(oniriumLogoSvg()),
   );
 }
 
@@ -140,6 +159,7 @@ export function menuScreen(): Screen {
         ),
         showcase(),
       ),
+      studioLink(),
     );
   };
 
