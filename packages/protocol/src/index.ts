@@ -90,7 +90,7 @@ export const TURN_SECONDS_OPTIONS = [15, 30, 45, 60, 90, 0] as const;
 export const UNLIMITED_TURN = 0;
 
 export const DEFAULT_TIMINGS: RoomTimings = {
-  turnSeconds: 30,
+  turnSeconds: 60,
   reconnectMs: 60_000,
   waitingReconnectMs: 20_000,
   afkTimeouts: 3,
