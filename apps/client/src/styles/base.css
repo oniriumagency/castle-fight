@@ -457,6 +457,44 @@ input[type='range'] {
   transform: rotate(-90deg);
 }
 
+/* Phones: the "play full screen" dialog goes above everything, the intro and
+   the turn-your-phone screen included (on Android its button also turns the
+   game to landscape). */
+.asking-fullscreen #overlay {
+  z-index: 10001;
+}
+
+.modal-backdrop:has(.fullscreen-ask) {
+  z-index: 100;
+}
+
+.fullscreen-ask {
+  width: min(500px, 100%);
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.fullscreen-ask h2 {
+  padding-right: 0 !important;
+}
+
+.fullscreen-ask p {
+  margin: 0;
+  color: var(--muted, #b9b0c8);
+}
+
+.fullscreen-ask .actions {
+  justify-content: center;
+  flex-wrap: nowrap;
+}
+
+.fullscreen-ask-icon svg {
+  width: 56px;
+  height: 56px;
+  color: var(--gold, #e3b656);
+}
+
 /* ---------- Close X (every dialog) ---------- */
 
 .close-x {

@@ -1,11 +1,17 @@
 import { h, html } from './dom';
 import { t } from './i18n';
 import { isInstalled } from './install';
+import { EMBEDDED } from './platform';
+import { modal } from './router';
+import { audio } from '../fx/audio';
 
 /**
- * Phones play in landscape only. Where the browser allows it (Android), the
- * first tap goes full screen and locks the orientation; everywhere else a
- * "turn your phone" screen covers the game while the phone is upright.
+ * Phones play full screen and in landscape. As soon as the game is up, a
+ * dialog offers full screen: where the browser allows it (Android), its
+ * button goes full screen and locks the orientation. iPhones cannot put a
+ * page full screen, so the dialog explains how to add the game to the home
+ * screen instead. Everywhere a "turn your phone" screen covers the game
+ * while the phone is upright.
  */
 
 /** A phone: a touch screen whose short side is phone-sized. Tablets and computers are left alone. */
@@ -44,10 +50,74 @@ export function initLandscapeOnly(): void {
     h('p.rotate-hint', null, t('rotateHint')),
   );
   document.body.appendChild(overlay);
-  // Browsers only allow full screen and orientation lock from a user gesture.
-  const onGesture = (): void => void lockLandscape();
-  window.addEventListener('pointerup', onGesture, { passive: true });
-  document.addEventListener('fullscreenchange', () => {
-    if (!document.fullscreenElement) window.addEventListener('pointerup', onGesture, { passive: true, once: true });
-  });
+}
+
+const FULLSCREEN_ICON = `<svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M8 22V8h14M42 8h14v14M56 42v14H42M22 56H8V42"/>
+  <path d="M8 8l14 14M56 8L42 22M56 56L42 42M8 56l14-14"/>
+</svg>`;
+
+const IOS = /iPhone|iPod/.test(navigator.userAgent);
+/** Turned down for this visit: not offered again until the game is reopened. */
+let declined = false;
+let closeAsk: (() => void) | null = null;
+
+function canGoFullscreen(): boolean {
+  return document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function';
+}
+
+function askDialog(title: string, body: string, actions: HTMLElement[]): void {
+  closeAsk?.();
+  // Above everything, the turn-your-phone screen included (see base.css).
+  const root = document.documentElement;
+  root.classList.add('asking-fullscreen');
+  const closeModal = modal(
+    () =>
+      h(
+        'div.modal.panel.fullscreen-ask',
+        null,
+        h('div.fullscreen-ask-icon', null, html(FULLSCREEN_ICON)),
+        h('h2', null, title),
+        h('p', null, body),
+        h('div.actions', null, ...actions.map((a) => (a.addEventListener('click', () => closeAsk?.()), a))),
+      ),
+    { dismissable: false },
+  );
+  closeAsk = (): void => {
+    root.classList.remove('asking-fullscreen');
+    closeAsk = null;
+    closeModal();
+  };
+}
+
+/**
+ * On a phone in the browser, the first thing the player sees once the game
+ * is up: a dialog to play full screen (or, on iPhone, how to get it). Shown
+ * again if they leave full screen, unless they turned it down.
+ */
+export function offerFullscreen(): void {
+  if (!isPhone() || isInstalled() || document.fullscreenElement) return;
+  if (canGoFullscreen()) {
+    const ask = (): void => {
+      if (declined || document.fullscreenElement) return;
+      askDialog(t('fullscreenTitle'), t('fullscreenBody'), [
+        h('button.btn.ghost', { type: 'button', onclick: () => (audio.play('uiBack'), (declined = true)) }, t('fullscreenNo')),
+        // Browsers only allow full screen and orientation lock from a tap.
+        h('button.btn.primary', { type: 'button', onclick: () => (audio.play('uiClick'), void lockLandscape()) }, t('fullscreenYes')),
+      ]);
+    };
+    ask();
+    document.addEventListener('fullscreenchange', () => {
+      if (document.fullscreenElement) closeAsk?.();
+      else setTimeout(ask, 300);
+    });
+    return;
+  }
+  // iPhone Safari: only the home screen app runs without the browser bars.
+  // Inside itch.io's frame that is no help, so nothing is shown there.
+  if (IOS && !EMBEDDED) {
+    askDialog(t('fullscreenTitle'), t('fullscreenIosBody'), [
+      h('button.btn.primary', { type: 'button', onclick: () => audio.play('uiClick') }, t('fullscreenOk')),
+    ]);
+  }
 }

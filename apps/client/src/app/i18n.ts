@@ -292,6 +292,18 @@ const STRINGS = {
   // Board
   yourTurn: { es: 'Tu turno', en: 'Your turn' },
   rotateTitle: { es: 'Gira tu móvil', en: 'Turn your phone' },
+  fullscreenTitle: { es: 'Juega a pantalla completa', en: 'Play full screen' },
+  fullscreenBody: {
+    es: 'Cardcraft: Castles se ve mucho mejor sin las barras del navegador.',
+    en: 'Cardcraft: Castles looks much better without the browser bars.',
+  },
+  fullscreenYes: { es: 'Pantalla completa', en: 'Full screen' },
+  fullscreenNo: { es: 'Ahora no', en: 'Not now' },
+  fullscreenIosBody: {
+    es: 'En iPhone, toca Compartir y luego «Añadir a pantalla de inicio»: el juego se abrirá desde ahí a pantalla completa.',
+    en: 'On iPhone, tap Share and then “Add to Home Screen”: the game will open from there full screen.',
+  },
+  fullscreenOk: { es: 'Entendido', en: 'Got it' },
   rotateHint: { es: 'Cardcraft: Castles se juega en horizontal.', en: 'Cardcraft: Castles is played in landscape.' },
   gameStartedNotice: { es: '¡Empieza la partida!', en: 'The game is starting!' },
   gameStartedNoticeBody: { es: 'Tu rival ya está en la sala de Cardcraft: Castles.', en: 'Your opponent is in the Cardcraft: Castles room.' },
