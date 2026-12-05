@@ -326,8 +326,13 @@ class BoardScreen implements Screen {
     this.layout();
     this.unsubscribe = this.session.subscribe((e) => this.onSession(e));
     // Campaign: the guided first battle, then one-off tips the first time something happens.
+    // The player's first game in any other mode (online too) gets the same guide.
+    // Not for a spectator, nor two players sharing one device.
+    const localSeats = this.seats().filter((seat) => this.session.isLocal(seat)).length;
     if ((this.session as { campaign?: unknown }).campaign) {
       this.stopGuide = startBattleGuide(this.session, this.el, { firstBattle: !tutorial.done('battle') });
+    } else if (!this.session.spectator && localSeats === 1 && tutorial.firstGame()) {
+      this.stopGuide = startBattleGuide(this.session, this.el, { firstBattle: true });
     }
     window.addEventListener('keydown', this.onKey);
     // Player reports carry the game being played. No bubble here: it would cover the board.
