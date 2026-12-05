@@ -28,7 +28,7 @@ import { initEventLog } from './app/eventLog';
 import { initInstall } from './app/install';
 import { hideLoader, initLoader } from './app/loader';
 import { initOffline } from './app/offline';
-import { initLandscapeOnly } from './app/orientation';
+import { initLandscapeOnly, offerFullscreen } from './app/orientation';
 import { settings } from './app/settings';
 import { battlefield, initStage } from './app/stage';
 import { audio } from './fx/audio';
@@ -72,6 +72,7 @@ async function boot(): Promise<void> {
   // One frame for the first screen to be laid out under the loading screen.
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   hideLoader();
+  offerFullscreen();
   await routed;
 }
 
