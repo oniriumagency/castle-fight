@@ -94,6 +94,8 @@ export class SidePanel {
     this.piles = h('div.piles-mini');
     this.presence = h('div.presence');
     this.bubble = h('div.emote-bubble', { 'aria-live': 'polite' });
+    // Once the bubble fades, its panel drops back to its usual layer (see `.side:has(.emote-bubble.show)`).
+    this.bubble.addEventListener('animationend', () => this.bubble.classList.remove('show'));
 
     const resources = h('div.resources');
     for (const res of RESOURCES) {
