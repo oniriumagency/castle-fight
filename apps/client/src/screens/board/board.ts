@@ -89,8 +89,8 @@ function clonePlayer(p: PlayerPublicState): PlayerPublicState {
   return structuredClone(p);
 }
 
-/** Cards shown in each player's played history. */
-const HISTORY_SIZE = 3;
+/** Entries kept of each player's history: enough to find the last played card after a run of discards (the panel shows 4). */
+const HISTORY_SIZE = 8;
 
 /** The newest entry of a history copied `copiedId` (Mirage): note it so inspecting it shows that card. */
 function noteCopy(history: string[], copiedId: string): string[] {

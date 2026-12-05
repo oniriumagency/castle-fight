@@ -40,6 +40,22 @@ export interface SideInfo {
   portrait?: string;
 }
 
+/** Cards shown in each player's played history. */
+const HISTORY_SHOWN = 4;
+
+/**
+ * The history entries a panel shows: the newest `HISTORY_SHOWN`, played cards
+ * first (newest first) and discarded ones below them. The last played card is
+ * always shown, even after more discards than fit.
+ */
+export function shownHistory(entries: readonly string[]): string[] {
+  const isPlayed = (e: string) => !parseHistoryEntry(e).discarded;
+  const recent = entries.slice(0, HISTORY_SHOWN);
+  const lastPlayed = entries.find(isPlayed);
+  if (lastPlayed !== undefined && !recent.includes(lastPlayed)) recent[recent.length - 1] = lastPlayed;
+  return [...recent.filter(isPlayed), ...recent.filter((e) => !isPlayed(e))];
+}
+
 /**
  * One player's panel: hero portrait with the ultimate ring, resources with
  * their workers, statuses and enchantments. Built once; `update` only
@@ -212,9 +228,12 @@ export class SidePanel {
     this.piles.innerHTML = `<span title="${L(TERMS.deck)}">${iconSvg('book')} ${p.deckCount}</span>`;
   }
 
-  /** The last cards this player played, newest first; the newest is shown larger. */
-  /** `entries` are history entries (see `historyEntry`): played or discarded cards, newest first. */
-  setHistory(entries: readonly string[]): void {
+  /**
+   * `entries` are history entries (see `historyEntry`): played or discarded cards, newest first.
+   * Shows `HISTORY_SHOWN` of them, the last played card first and larger, the discarded ones below.
+   */
+  setHistory(all: readonly string[]): void {
+    const entries = shownHistory(all);
     const key = entries.join('|');
     if (key === this.historyKey) return;
     this.historyKey = key;
