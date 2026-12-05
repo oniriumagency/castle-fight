@@ -16,7 +16,8 @@
     "ladder": "tsx scripts/ladder.ts",
     "ffa": "tsx scripts/ffa.ts",
     "eclipse": "tsx scripts/eclipse.ts",
-    "seats": "tsx scripts/seats.ts"
+    "seats": "tsx scripts/seats.ts",
+    "decks": "tsx scripts/decks.ts"
   },
   "dependencies": {
     "@cardcraft-castles/engine": "workspace:*"
