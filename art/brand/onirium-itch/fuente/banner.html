@@ -1,0 +1,18 @@
+<!doctype html><html><head><link rel=stylesheet href=common.css><style>
+.stage{width:1920px;height:480px;--gx:22%;--gy:50%}
+.logo{position:absolute;left:170px;top:118px;width:560px}
+.games{position:absolute;left:170px;top:400px;font:400 34px Gruppo;letter-spacing:.55em;color:#b9a9ec;display:flex;align-items:center;gap:26px}
+.games::before{content:'';width:70px;height:3px;background:#e8b954}
+.head{position:absolute;right:170px;top:120px;text-align:right;font:800 132px/.88 BSD;text-transform:uppercase;letter-spacing:.005em}
+.head em{font-style:normal;color:#9a82de;display:block}
+.sub{position:absolute;right:172px;top:384px;font:400 28px Gruppo;letter-spacing:.28em;color:#8c88a0;text-transform:uppercase}
+.divider{position:absolute;left:880px;top:110px;width:1px;height:260px;background:linear-gradient(transparent,rgba(185,169,236,.35),transparent)}
+</style></head><body><div class=stage><div class=stars id=s></div>
+<div class=ring style="left:-160px;top:-460px;width:1300px;height:1300px"></div>
+<div class=ring style="left:60px;top:-240px;width:860px;height:860px"></div>
+<img class=logo src=onirium-imagotipo-color-oscuro.svg>
+<div class=games>GAMES</div>
+
+<div class=head>Dreams you<em>can play.</em></div>
+<div class=sub>Free games in your browser</div>
+</div><script src=stars.js></script><script>stars(document.getElementById('s'),260,7)</script></body></html>

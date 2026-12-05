@@ -1,0 +1,10 @@
+@font-face{font-family:'BSD';font-weight:800;src:url(fonts/big-shoulders-display-latin-800-normal.woff2)}
+@font-face{font-family:'BSD';font-weight:600;src:url(fonts/big-shoulders-display-latin-600-normal.woff2)}
+@font-face{font-family:'Manrope';font-weight:400;src:url(fonts/manrope-latin-400-normal.woff2)}
+@font-face{font-family:'Gruppo';src:url(fonts/gruppo-latin-400-normal.woff2)}
+*{margin:0;box-sizing:border-box}
+body{background:#0a0910;overflow:hidden;color:#f2f0f8}
+.stage{position:relative;overflow:hidden;background:
+ radial-gradient(ellipse at var(--gx,30%) var(--gy,50%), rgba(116,84,202,.55), rgba(58,36,115,.25) 35%, rgba(10,9,16,0) 70%), #0a0910}
+.stars{position:absolute;inset:0}
+.ring{position:absolute;border:1px solid rgba(185,169,236,.10);border-radius:50%}
