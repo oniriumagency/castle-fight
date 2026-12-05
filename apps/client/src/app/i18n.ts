@@ -525,7 +525,7 @@ const STRINGS = {
   acceptRematch: { es: 'Aceptar revancha', en: 'Accept rematch' },
   acceptRematchHint: { es: 'Vuelve al juego para aceptarla.', en: 'Come back to the game to accept it.' },
   discardedStamp: { es: 'Descartada', en: 'Discarded' },
-  installApp: { es: 'Instalar en el móvil', en: 'Install on your phone' },
+  installApp: { es: 'Instalar en mi dispositivo', en: 'Install on my device' },
   continueGame: { es: 'Continuar partida', en: 'Continue game' },
   continueGameHint: { es: 'Retoma la partida que dejaste a medias', en: 'Pick up the game you left unfinished' },
   gameRestored: { es: 'Partida recuperada: sigues donde lo dejaste', en: 'Game restored: you are back where you left off' },
