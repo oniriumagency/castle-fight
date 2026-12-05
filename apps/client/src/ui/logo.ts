@@ -18,3 +18,11 @@ export function logoSvg(cls = 'game-logo'): string {
 export function logoMarkSvg(cls = 'game-logo-mark'): string {
   return `<svg class="${cls}" viewBox="36.3 0 242.3 242.2" fill="currentColor" aria-hidden="true">${CASTLE}</svg>`;
 }
+
+/**
+ * Onirium's imagotype, the studio behind the game, as on onirium.agency
+ * (same drawing as apps/library/render.mjs). Ink in white, the violet of the brand.
+ */
+export function oniriumLogoSvg(cls = 'onirium-logo'): string {
+  return `<svg class="${cls}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1172 495" aria-hidden="true" focusable="false"><defs><linearGradient id="onrg" x1="361" x2="1160" y1="0" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0.04" stop-color="#7454ca"/><stop offset="0.82" stop-color="#fff"/></linearGradient><mask id="onrm" maskUnits="userSpaceOnUse" x="0" y="0" width="1172" height="495"><rect width="1172" height="495" fill="#fff"/><g fill="none" stroke="#000" stroke-width="13.5" stroke-linejoin="miter" stroke-miterlimit="10"><polyline points="1094,133 1094,428.5 76.5,428.5 76.5,139 295,139 295,357.5 149,357.5 149,211.5 222,211.5 222,291"/><line x1="367.5" y1="59" x2="367.5" y2="428.5"/><line x1="514.5" y1="59" x2="514.5" y2="428.5"/><line x1="587.5" y1="59" x2="587.5" y2="428.5"/><line x1="733" y1="59" x2="733" y2="428.5"/><line x1="806" y1="59" x2="806" y2="428.5"/><line x1="950" y1="59" x2="950" y2="428.5"/><line x1="877" y1="59" x2="877" y2="350"/><line x1="441.5" y1="133" x2="441.5" y2="428.5"/><line x1="1023" y1="133" x2="1023" y2="428.5"/><line x1="660" y1="133" x2="660" y2="179.5"/><line x1="660" y1="315" x2="660" y2="428.5"/><line x1="685" y1="240.5" x2="733" y2="240.5"/></g></mask></defs><polygon points="0,0 1172,0 1161,59 10,59" fill="#fff"/><g mask="url(#onrm)"><rect x="11" y="74" width="352" height="421" fill="#7454ca"/><rect x="361" y="74" width="799" height="363" fill="#fff"/><rect x="361" y="435.5" width="799" height="59.5" fill="url(#onrg)"/></g></svg>`;
+}
