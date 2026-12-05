@@ -113,6 +113,16 @@ export interface CastleLayout {
   maxPoints: number;
 }
 
+/**
+ * The Wall rings a painted castle: a curtain wall across the front of the Keep
+ * and its towers, a tower at each corner and a side wall running back toward
+ * the middle of the field, so the castle reads as a walled fortress with depth
+ * instead of a row of flat towers.
+ */
+const ENCLOSURE = true;
+/** In the ring the Wall stands in front of the Keep: it rises this much per point, so the Keep still shows above it. */
+const RING_K = 0.55;
+
 /** How long a castle stays hidden waiting for its painting before the drawn one shows instead. */
 const PAINT_WAIT_MS = 8000;
 
@@ -353,6 +363,9 @@ export class Castle extends Container {
   /** The painting being loaded for the current hero (see `loadPainted`). */
   private paintedLoad: Promise<void> = Promise.resolve();
   private wallStack: Stack | null = null;
+  /** The ring of a painted castle (see ENCLOSURE). */
+  private readonly ringLayer = new Container();
+  private ring: { front: Stack[]; side: Stack; sideBox: Container; rear: Stack; cornerIn: Stack; cornerOut: Stack } | null = null;
   private ruinsSprite: Sprite | null = null;
   /** Soft shadow pooled under a painted castle. */
   private readonly groundShadow = new Sprite(glowTexture('0,0,0', 128));
@@ -399,7 +412,7 @@ export class Castle extends Container {
     this.wallBody = new TilingSprite({ texture: tex.wallStone, width: 10, height: 10 });
     this.wallShade = new Sprite(shadeTexture(false));
     this.wallShade.alpha = 0.8;
-    this.wallLayer.addChild(this.wallBody, this.wallShade, this.wallDetails, this.wallTop);
+    this.wallLayer.addChild(this.wallBody, this.wallShade, this.wallDetails, this.wallTop, this.ringLayer);
     this.glows.blendMode = 'add';
     this.addChild(
       this.mound,
@@ -568,7 +581,7 @@ export class Castle extends Container {
       layer.addChild(sp);
     };
     const far = l.x - f * kw * 1.75;
-    const near = this.wallCx() + f * this.wallW() * 0.6;
+    const near = this.nearEdge() + f * this.wallW() * 0.1;
     const farms = [...(sc.farm ?? []), ...(sc.farm2 ?? [])];
     // Furthest first, so nearer things overlap them. Out in the field toward the middle, small with
     // distance: a farmstead. Past the castle's outer side: more of it (often off screen on phones).
@@ -693,7 +706,7 @@ export class Castle extends Container {
     const body = b[part];
     const w = body.w * (part === 'keep' ? 0.82 : 0.7);
     // Built to the height the part is about to reach, not the one it has now.
-    const h = Math.min(s.value, l.maxPoints) * l.unit;
+    const h = Math.min(s.value, l.maxPoints) * l.unit * (part === 'wall' && this.ring ? RING_K : 1);
     s.show = h > body.w * 0.3;
     // The crane's platform sits near the top course; the crane and pulley rise above it.
     const above = crown ? ((crown.crown * w) / crown.shaftWidth) * 0.38 : 0;
@@ -915,6 +928,28 @@ export class Castle extends Container {
     this.wallStack?.destroy();
     this.wallStack = p?.wall ? new Stack(p.wall) : null;
     if (this.wallStack) this.wallLayer.addChildAt(this.wallStack.root, 0);
+    if (this.ring) for (const st of this.ringStacks()) st.destroy();
+    for (const c of this.ringLayer.removeChildren()) c.destroy({ children: true });
+    this.ring = null;
+    if (ENCLOSURE && p?.wall) {
+      const corner = p.towers[1] ?? p.towers[0] ?? p.keep;
+      const ring = {
+        front: [0, 1, 2, 3, 4].map(() => new Stack(p.wall!)),
+        side: new Stack(p.wall),
+        sideBox: new Container(),
+        rear: new Stack(p.towers[0] ?? corner),
+        cornerIn: new Stack(corner),
+        cornerOut: new Stack(corner),
+      };
+      ring.sideBox.addChild(ring.side.root);
+      // The side wall is in shade, the far tower in the haze.
+      ring.sideBox.tint = 0xa9a6ba;
+      ring.rear.root.tint = 0xa4a8c0;
+      // Furthest first.
+      this.ringLayer.addChild(ring.rear.root, ring.sideBox, ...ring.front.map((f) => f.root), ring.cornerIn.root, ring.cornerOut.root);
+      this.ring = ring;
+      if (this.wallStack) this.wallStack.root.visible = false;
+    }
     this.ruinsSprite?.destroy();
     this.ruinsSprite = p?.ruins ? new Sprite(p.ruins) : null;
     if (this.ruinsSprite) {
@@ -944,6 +979,13 @@ export class Castle extends Container {
       this.keepTower.painted?.setOrnaments(p.ornaments, seed);
       for (const t of this.towers) t.painted?.setOrnaments(p.ornaments, seed + 5 + t.index * 7);
       this.wallStack?.setOrnaments(p.ornaments, seed + 29, 'wall');
+      if (this.ring) {
+        this.ring.front.forEach((f, i) => f.setOrnaments(p.ornaments, seed + 31 + i * 5, 'wall'));
+        this.ring.side.setOrnaments(p.ornaments, seed + 57, 'wall');
+        this.ring.cornerIn.setOrnaments(p.ornaments, seed + 61);
+        this.ring.cornerOut.setOrnaments(p.ornaments, seed + 67);
+        this.ring.rear.setOrnaments(p.ornaments, seed + 71);
+      }
     }
     this.invalidate();
   }
@@ -962,16 +1004,75 @@ export class Castle extends Container {
 
   private wallPx(): number {
     const l = this.layoutValue!;
-    return Math.min(this.wallValue, l.maxPoints) * l.unit;
+    const h = Math.min(this.wallValue, l.maxPoints) * l.unit;
+    if (!this.ring) return h;
+    // The ring never hides the Keep: its top floor always shows above the curtain (the plaque gives the exact Wall).
+    const kh = this.keepPx();
+    return Math.min(h * RING_K, Math.max(kh - l.keepWidth * 0.45, kh * 0.6));
   }
 
+  /** Where the ring's front runs, in scene px: its outer and inner corners, and how many lengths of wall it takes. */
+  private ringSpan(): { outer: number; inner: number; n: number; seg: number } {
+    const l = this.layoutValue!;
+    const kw = l.keepWidth;
+    const outer = l.x - this.facing * kw * 1.55;
+    const inner = l.x + this.facing * kw * 0.9;
+    const span = Math.abs(inner - outer);
+    const n = Math.max(1, Math.min(5, Math.round(span / (this.style.wallWidth * kw))));
+    return { outer, inner, n, seg: span / n };
+  }
+
+  /** The part of the Wall that blows, scaffolds and numbers aim at: in the ring, its length nearest the field. */
   private wallW(): number {
-    return this.style.wallWidth * this.layoutValue!.keepWidth;
+    return this.ring ? this.ringSpan().seg : this.style.wallWidth * this.layoutValue!.keepWidth;
   }
 
   private wallCx(): number {
     const l = this.layoutValue!;
+    if (this.ring) return this.ringSpan().inner - (this.facing * this.wallW()) / 2;
     return l.x + this.facing * (l.keepWidth / 2 + l.keepWidth * 0.16 + this.wallW() / 2);
+  }
+
+  /** How far the castle reaches toward the field (the ring's far corner, or the Wall's end). */
+  private nearEdge(): number {
+    const l = this.layoutValue!;
+    if (this.ring) return this.ringSpan().inner + this.facing * l.keepWidth * 0.72;
+    return this.wallCx() + (this.facing * this.wallW()) / 2;
+  }
+
+  private ringStacks(): Stack[] {
+    const r = this.ring;
+    return r ? [...r.front, r.side, r.rear, r.cornerIn, r.cornerOut] : [];
+  }
+
+  /** Lays out the ring: the front lengths, the corner towers, the side wall running back and its far tower. */
+  private layoutRing(l: CastleLayout, wh: number): void {
+    const ring = this.ring!;
+    const f = this.facing;
+    const kw = l.keepWidth;
+    const mirror = f < 0;
+    const { outer, inner, n, seg } = this.ringSpan();
+    const standing = wh > 0.5;
+    this.ringLayer.visible = standing;
+    if (!standing) return;
+    ring.front.forEach((s, i) => {
+      s.root.visible = i < n;
+      if (i < n) s.layout(outer + f * seg * (i + 0.5), l.groundY, seg, wh, mirror, true);
+    });
+    // Corner towers rise a little above the curtain.
+    const ch = wh + kw * 0.22;
+    ring.cornerOut.layout(outer, l.groundY + 1, kw * 0.42, ch, mirror, true);
+    ring.cornerIn.layout(inner, l.groundY + 1, kw * 0.42, ch, mirror, true);
+    // The side wall runs back toward the middle of the field and up the ground (an oblique view).
+    const run = kw * 0.55;
+    const rise = kw * 0.32;
+    const len = kw * 0.85;
+    const theta = Math.atan2(rise, run);
+    ring.side.layout(len / 2, 0, len, wh * 0.94, false, true);
+    ring.sideBox.position.set(inner, l.groundY);
+    ring.sideBox.scale.set((f * Math.hypot(run, rise)) / len, 1);
+    ring.sideBox.skew.set(0, -f * theta);
+    ring.rear.layout(inner + f * run, l.groundY - rise, kw * 0.34, wh * 0.9 + kw * 0.16, mirror, true);
   }
 
   /** 0 healthy, 1 damaged, 2 crumbling, 3 fallen. */
@@ -989,7 +1090,7 @@ export class Castle extends Container {
     const g = this.mound.clear();
     const [dark, mid, light] = this.style.ground;
     const far = l.x - this.facing * l.keepWidth * 1.75;
-    const near = this.wallCx() + this.facing * this.wallW() * 0.75;
+    const near = this.nearEdge() + this.facing * this.wallW() * 0.25;
     const cx = (far + near) / 2;
     const w = Math.abs(near - far);
     // Painted towers stand on their own patch of grass: only a soft contact shadow under them.
@@ -1567,7 +1668,8 @@ export class Castle extends Container {
     const standing = wh > 0.5;
     if (this.wallStack) {
       this.wallBody.visible = this.wallShade.visible = this.wallTop.visible = false;
-      this.wallStack.layout(cx, l.groundY, w, wh, this.facing < 0, true);
+      if (this.ring) this.layoutRing(l, wh);
+      else this.wallStack.layout(cx, l.groundY, w, wh, this.facing < 0, true);
       const key = `p|${standing}|${w}`;
       if (key === this.wallKey) return;
       this.wallKey = key;
@@ -1836,7 +1938,7 @@ export class Castle extends Container {
       return;
     }
     const far = l.x - this.facing * l.keepWidth * 1.7;
-    const near = this.wallCx() + this.facing * this.wallW() * 0.9;
+    const near = this.nearEdge() + this.facing * this.wallW() * 0.4;
     const cx = (far + near) / 2;
     const rx = Math.abs(near - far) / 2 + l.keepWidth * 0.25;
     // Tall enough for the roofs and the flag on top of the Keep.
@@ -2166,6 +2268,10 @@ export class Castle extends Container {
       });
       this.wallStack?.setGlow(dim * candle(7), dim);
       this.wallStack?.flicker(p + 11, dim);
+      this.ringStacks().forEach((st, i) => {
+        st.setGlow(dim * candle(13 + i), dim);
+        st.flicker(p + 17 + i * 3, dim);
+      });
       if (!fallen && !k.broken) {
         const ax = k.cx + k.apexX;
         const ay = k.topY + k.apex;
