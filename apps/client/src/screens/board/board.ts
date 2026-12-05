@@ -1383,11 +1383,13 @@ class BoardScreen implements Screen {
         p.lastPlayedCard = e.cardId;
         p.discardCount++;
         this.shownHistory[e.player] = [this.playedEntry(e), ...this.shownHistory[e.player]].slice(0, HISTORY_SIZE);
+        // My own card leaves face up from where it is (or where I dropped it): no fade-in at the start.
+        const ownCard = e.player === this.handSeat && !this.session.spectator && !!this.hand.elementOf(e.uid);
         const from = this.takeFromHand(e.player, e.uid);
         if (e.player === this.handSeat) this.handModel = this.handModel.filter((c) => c.uid !== e.uid);
         this.render();
         fx.cardLaunched();
-        await this.showPlayed(e.cardId, from, boostOf(e), this.playedWith.get(e) ?? this.heroOf(e.player));
+        await this.showPlayed(e.cardId, from, boostOf(e), this.playedWith.get(e) ?? this.heroOf(e.player), ownCard);
         break;
       }
       case 'diceRolled':
@@ -1668,7 +1670,7 @@ class BoardScreen implements Screen {
   }
 
   /** The played card flies to the centre, is shown big, and stays until the next one. */
-  private async showPlayed(cardId: string, from: DOMRect, boost: Boost, hero?: HeroId | CardBuffs): Promise<void> {
+  private async showPlayed(cardId: string, from: DOMRect, boost: Boost, hero?: HeroId | CardBuffs, solid = false): Promise<void> {
     this.clearPlayed();
     const gen = this.animGen;
     const card = markBoost(cardFace(cardId, { className: 'played', ...look(hero), combo: boost !== null }), cardId, boost);
@@ -1683,11 +1685,11 @@ class BoardScreen implements Screen {
     const s = from.width / Math.max(1, target.width);
     const anim = card.animate(
       [
-        { transform: `translate(${dx}px, ${dy}px) scale(${s})`, opacity: 0.6 },
-        { transform: 'translate(0, -6%) scale(1.06)', opacity: 1, offset: 0.7 },
+        { transform: `translate(${dx}px, ${dy}px) scale(${s})`, opacity: solid ? 1 : 0.6 },
         { transform: 'none', opacity: 1 },
       ],
-      { duration: 520 * animScale(), easing: 'cubic-bezier(.2,.8,.2,1)' },
+      // One smooth glide that slows into place: no hop above the centre and back.
+      { duration: 460 * animScale(), easing: 'cubic-bezier(.25,.8,.3,1)' },
     );
     await anim.finished.catch(() => undefined);
     // Given up on while it flew (the tab was hidden): the board has moved on.

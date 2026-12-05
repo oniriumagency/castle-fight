@@ -985,6 +985,14 @@
   --peek: 0px;
 }
 
+/* Dropped on the table, waiting for the game to play it: it stays where it was let go. */
+.hand-card.held {
+  transition: none;
+  z-index: 100 !important;
+  pointer-events: none;
+  --peek: 0px;
+}
+
 .hand[data-drop='play'] .hand-card.dragging {
   box-shadow: 0 0 0 3px #ffe08a, 0 0 30px rgb(255 200 90 / 80%);
 }
