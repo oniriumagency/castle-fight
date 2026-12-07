@@ -1,8 +1,8 @@
 import { Application, Assets, Container, Graphics, Rectangle, Sprite, Texture, TilingSprite } from 'pixi.js';
-import { DEFAULT_RULES, type PlayerId } from '@cardcraft-castles/engine';
+import { DEFAULT_RULES, type PlayerId, type Resource } from '@cardcraft-castles/engine';
 import { consoleBrowser, density, effectsLow, particleBudget, reportSlowFrames } from '../app/quality';
 import { settings } from '../app/settings';
-import { artUrl } from '../ui/assets';
+import { artUrl, emblemFile } from '../ui/assets';
 import { DEFAULT_SKY, type SkyMood } from '../ui/theme';
 import { Castle, WIND } from './castle';
 import { castleKit, type ScarKind } from './paintedCastle';
@@ -26,6 +26,7 @@ import {
   sparkTexture,
   stoneTexture,
   towerShadeTexture,
+  svgTexture,
 } from './textures';
 import { Tweens, ease } from './tween';
 
@@ -1209,6 +1210,204 @@ export class Battlefield {
       },
       ease.inCubic,
     );
+  }
+
+  /** A resource as a flying piece: a stone block, a sword or a crystal (the HUD's own emblems). */
+  private pieceTexture(res: Resource): Texture {
+    return svgTexture(emblemFile(res), 96);
+  }
+
+  /**
+   * A whirlwind over a castle (Drenaje): a dark funnel forms at its foot,
+   * sweeps across it and sucks up the pieces it names, stone blocks, swords
+   * and crystals, spinning them up into the sky. `onTaken` fires when the
+   * first pieces leave the castle. Resolves when the funnel has blown away.
+   */
+  vortex(player: PlayerId, pieces: Resource[], onTaken?: () => void, ms = 2600): Promise<void> {
+    const base = this.anchor(player, 'base');
+    const keep = this.anchor(player, 'keep');
+    const w = Math.max(60, this.castles[player].keepWidth);
+    const ground = base.y - 4;
+    const height = Math.max(240, base.y - keep.y + 170);
+    const rBottom = 10;
+    const rTop = Math.max(130, w * 1.8);
+    const lean = (player === 0 ? 1 : -1) * w * 0.35;
+    const low = effectsLow();
+    const radius = (h: number): number => rBottom + (rTop - rBottom) * Math.pow(Math.max(0, h), 1.5);
+
+    // The funnel: wisps of dark cloud and violet streaks orbiting the axis.
+    interface Wisp { sprite: Sprite; h: number; angle: number; spin: number; rise: number; size: number; streak: boolean }
+    const wisps: Wisp[] = [];
+    const add = (streak: boolean): void => {
+      const sprite = this.takeSprite(streak ? this.textures.spark : this.textures.smoke);
+      if (!sprite) return;
+      sprite.blendMode = streak ? 'add' : 'normal';
+      const dark = [0x3a2e52, 0x5a4a78, 0x7a6a96, 0x9a8aa8, 0x4a3c62];
+      sprite.tint = streak ? [0xb79cff, 0x7fdcf5, 0xe0d4ff][wisps.length % 3] : dark[wisps.length % dark.length];
+      sprite.alpha = 0;
+      wisps.push({ sprite, h: Math.random(), angle: Math.random() * Math.PI * 2, spin: 0.011 + Math.random() * 0.006, rise: 0.00022 + Math.random() * 0.00018, size: streak ? 22 + Math.random() * 16 : 0.9 + Math.random() * 0.5, streak });
+    };
+    for (let i = 0; i < (low ? 34 : 80); i++) add(false);
+    for (let i = 0; i < (low ? 10 : 24); i++) add(true);
+
+    // The pieces it steals, torn out of the castle one after another.
+    interface Piece { sprite: Sprite; x0: number; y0: number; start: number; angle: number; h0: number; glow: number }
+    const loot: Piece[] = [];
+    const span = 0.42;
+    pieces.forEach((res, i) => {
+      const sprite = this.takeSprite(this.pieceTexture(res));
+      if (!sprite) return;
+      sprite.visible = false;
+      sprite.blendMode = 'normal';
+      sprite.tint = 0xffffff;
+      const y0 = keep.y + Math.random() * (base.y - keep.y) * 0.85;
+      const x0 = base.x + (Math.random() - 0.5) * w * 1.6;
+      loot.push({ sprite, x0, y0, start: 0.2 + (span * i) / Math.max(1, pieces.length), angle: Math.random() * Math.PI * 2, h0: (ground - y0) / height, glow: res === 'mana' ? 0x7fdcf5 : res === 'acero' ? 0xdfe6ee : 0xe0b25a });
+    });
+    const pieceLife = 0.36;
+
+    let taken = false;
+    let last = 0;
+    let frame = 0;
+    this.flare(base.x, base.y - 40, 0x6a4a9e, 260, 900, 0.5);
+    this.ring(base.x, ground, 0x9a86c0, 160, 900, 0.6);
+    return this.tweens
+      .run(
+        ms,
+        (t) => {
+          const dt = Math.max(0, (t - last) * ms);
+          last = t;
+          frame++;
+          // It forms, sweeps across the castle, then lifts off and thins out.
+          const grow = Math.min(1, t / 0.16);
+          const fade = t > 0.82 ? 1 - (t - 0.82) / 0.18 : 1;
+          const lift = t > 0.78 ? ((t - 0.78) / 0.22) ** 2 * height * 0.6 : 0;
+          const cx = base.x + Math.sin(t * Math.PI * 1.6 - 0.6) * w * 0.45;
+          const axis = (h: number): number => cx + h * lean + Math.sin(t * 9 + h * 4) * 6 * h;
+          const yAt = (h: number): number => ground - lift - h * height * (0.35 + 0.65 * grow);
+          for (const wsp of wisps) {
+            wsp.angle += wsp.spin * dt * (1.6 - wsp.h * 0.8);
+            wsp.h += wsp.rise * dt;
+            if (wsp.h > 1) wsp.h -= 1;
+            const r = radius(wsp.h) * (0.4 + 0.6 * grow);
+            const depth = Math.sin(wsp.angle);
+            const x = axis(wsp.h) + Math.cos(wsp.angle) * r;
+            const y = yAt(wsp.h) + depth * r * 0.18;
+            wsp.sprite.position.set(x, y);
+            const edge = Math.min(1, wsp.h * 6, (1 - wsp.h) * 5);
+            // Smoke puffs follow the funnel's width (narrow at the ground, wide at the top); streaks keep their length.
+            const px = wsp.streak ? wsp.size * (0.7 + wsp.h * 1.3) : wsp.size * (34 + r * 1.3);
+            const k = px / Math.max(wsp.sprite.texture.width, wsp.sprite.texture.height);
+            if (wsp.streak) {
+              wsp.sprite.rotation = -Math.sin(wsp.angle) * 0.25 + (depth > 0 ? Math.PI : 0);
+              wsp.sprite.scale.set(k * 2.4, k * 0.5);
+              wsp.sprite.alpha = (depth > 0 ? 0.9 : 0.3) * edge * fade;
+            } else {
+              wsp.sprite.rotation += 0.02;
+              wsp.sprite.scale.set(k);
+              wsp.sprite.alpha = (0.85 + depth * 0.15) * edge * fade * grow;
+            }
+          }
+          // Dust whipped up where it touches the ground.
+          if (frame % 3 === 0 && fade > 0.3 && lift < 20) {
+            this.burst(axis(0), ground, { count: 2, texture: 'smoke', color: [0xa08870, 0x8a7a8e], speed: 2.2, angle: -Math.PI / 2, spread: 2.6, gravity: -0.02, size: 40, life: 900, alpha: 0.5, area: { w: 50, h: 6 } });
+          }
+          if (frame % 5 === 0 && fade > 0.3) {
+            this.burst(axis(0.1), ground - 8, { count: 1, texture: 'rubble', speed: 3, angle: -Math.PI / 2, spread: 1.6, gravity: 0.25, size: 6, life: 800 });
+          }
+          // The pieces: they pop out of the castle, are dragged to the funnel and ride it up.
+          for (const p of loot) {
+            const u = (t - p.start) / pieceLife;
+            if (u < 0) continue;
+            if (!p.sprite.visible) {
+              p.sprite.visible = true;
+              this.flare(p.x0, p.y0, p.glow, 70, 300, 0.7);
+              this.burst(p.x0, p.y0, { count: 5, texture: 'rubble', color: this.stoneColors(player), speed: 2, gravity: 0.25, size: 6, life: 700 });
+              if (!taken) {
+                taken = true;
+                onTaken?.();
+              }
+            }
+            if (u >= 1) {
+              if (p.sprite.visible && p.sprite.alpha > 0) p.sprite.alpha = 0;
+              continue;
+            }
+            const h = p.h0 + (1.15 - p.h0) * u * u;
+            const angle = p.angle + u * Math.PI * 4.5;
+            const r = radius(Math.min(1, h)) * 0.8;
+            const fx = axis(Math.min(1, h)) + Math.cos(angle) * r;
+            const fy = yAt(h) + Math.sin(angle) * r * 0.18;
+            const pull = Math.min(1, u / 0.3);
+            const k = pull * pull * (3 - 2 * pull);
+            const x = p.x0 + (fx - p.x0) * k;
+            const y = p.y0 + (fy - p.y0) * k;
+            p.sprite.position.set(x, y);
+            p.sprite.rotation += 0.18;
+            const size = 40 * (1 - 0.4 * u) * (1 + Math.sin(angle) * 0.12 * k);
+            p.sprite.scale.set(size / Math.max(1, p.sprite.texture.width));
+            p.sprite.alpha = Math.min(1, (1 - u) * 4) * (Math.sin(angle) < 0 && k > 0.5 ? 0.7 : 1);
+            if (frame % 3 === 0) this.burst(x, y, { count: 1, color: p.glow, speed: 0.3, gravity: 0, size: 12, life: 350, alpha: 0.7 });
+          }
+        },
+        ease.linear,
+      )
+      .then(() => {
+        for (const wsp of wisps) this.releaseSprite(wsp.sprite);
+        for (const p of loot) this.releaseSprite(p.sprite);
+        if (!taken) onTaken?.();
+      });
+  }
+
+  /**
+   * Stolen pieces carried off (Saqueo Nocturno and every other steal): they
+   * slip out of the victim's castle, fly in a shadowy arc and drop into the
+   * thief's keep with a glint. `onArrive` fires when the first one lands.
+   */
+  carry(from: PlayerId, to: PlayerId, pieces: Resource[], onLeave?: () => void, onArrive?: () => void, ms = 820): Promise<void> {
+    const src = this.anchor(from, 'keep');
+    const srcBase = this.anchor(from, 'base');
+    const dst = this.anchor(to, 'keep');
+    const w = Math.max(50, this.castles[from].keepWidth);
+    this.burst(src.x, (src.y + srcBase.y) / 2, { count: 6, texture: 'smoke', color: [0x2a2238, 0x3d3150], speed: 1.2, gravity: -0.01, size: 60, life: 1100, alpha: 0.6, area: { w: w, h: 60 } });
+    onLeave?.();
+    let arrived = false;
+    const flights = pieces.map((res, i) => {
+      const sprite = this.takeSprite(this.pieceTexture(res));
+      if (!sprite) return Promise.resolve();
+      sprite.blendMode = 'normal';
+      sprite.tint = 0xffffff;
+      sprite.visible = false;
+      const start = { x: src.x + (Math.random() - 0.5) * w, y: src.y + 20 + Math.random() * (srcBase.y - src.y) * 0.5 };
+      const end = { x: dst.x + (Math.random() - 0.5) * 30, y: dst.y + 10 + Math.random() * 20 };
+      const cx = (start.x + end.x) / 2;
+      const cy = Math.min(start.y, end.y) - Math.min(260, Math.abs(end.x - start.x) * 0.35) - Math.random() * 40;
+      const glow = res === 'mana' ? 0x7fdcf5 : res === 'acero' ? 0xdfe6ee : 0xe0b25a;
+      let frame = 0;
+      return new Promise<void>((r) => setTimeout(r, i * 90))
+        .then(() => {
+          sprite.visible = true;
+          return this.tweens.run(ms, (t) => {
+            frame++;
+            const x = (1 - t) ** 2 * start.x + 2 * (1 - t) * t * cx + t * t * end.x;
+            const y = (1 - t) ** 2 * start.y + 2 * (1 - t) * t * cy + t * t * end.y;
+            sprite.position.set(x, y);
+            sprite.rotation += 0.14;
+            sprite.scale.set((34 * (1 + Math.sin(t * Math.PI) * 0.25)) / Math.max(1, sprite.texture.width));
+            if (frame % 2 === 0) this.burst(x, y, { count: 1, texture: 'smoke', color: 0x2e2440, speed: 0.3, gravity: -0.01, size: 22, life: 600, alpha: 0.45 });
+            if (frame % 3 === 0) this.burst(x, y, { count: 1, color: glow, speed: 0.4, gravity: 0, size: 10, life: 320 });
+          }, ease.inOutCubic);
+        })
+        .then(() => {
+          this.releaseSprite(sprite);
+          this.flare(end.x, end.y, glow, 90, 320, 0.8);
+          this.burst(end.x, end.y, { count: 6, texture: 'spark', color: [glow, 0xffffff], speed: 3, gravity: 0.08, size: 14, life: 380 });
+          if (!arrived) {
+            arrived = true;
+            onArrive?.();
+          }
+        });
+    });
+    return Promise.all(flights).then(() => undefined);
   }
 
   /** A rocket that bursts into coloured sparks (victory). */

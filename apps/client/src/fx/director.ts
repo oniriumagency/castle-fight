@@ -1,4 +1,4 @@
-import type { BattleEventId, GameEvent, HeroId, PlayerId, School } from '@cardcraft-castles/engine';
+import type { BattleEventId, GameEvent, HeroId, PlayerId, Resource, School } from '@cardcraft-castles/engine';
 import { getCard } from '@cardcraft-castles/engine';
 import { animScale, settings } from '../app/settings';
 import { effectsLow } from '../app/quality';
@@ -85,6 +85,24 @@ const EVENT_CUE: Record<string, Cue> = {
 };
 
 type Damage = Extract<GameEvent, { type: 'damage' }>;
+type ResourcesChanged = Extract<GameEvent, { type: 'resourcesChanged' }>;
+
+const RESOURCES: Resource[] = ['piedra', 'acero', 'mana'];
+
+/** Pieces to show for a loss: one per 1-2 points, at least one of each resource lost, at most 5 each. */
+function piecesFor(delta: Partial<Record<Resource, number>>): Resource[] {
+  const out: Resource[] = [];
+  for (const res of RESOURCES) {
+    const lost = -(delta[res] ?? 0);
+    for (let i = 0; i < Math.min(5, Math.ceil(lost / 1.5)); i++) out.push(res);
+  }
+  // Mixed, so the funnel carries a bit of everything at once.
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 type Point = { x: number; y: number };
 
 /** The card being resolved, so its attacks can look like it. */
@@ -315,6 +333,32 @@ export const fx = {
       field.shake(24);
     }
     await settle(ctx, target, () => field.animateCastle(target, heights.keep, heights.wall, ms(fell ? 900 : 420)));
+  },
+
+  /**
+   * Resources torn from a castle by a card, with a look of their own: Drenaje
+   * is a whirlwind that sucks up stone, swords and crystals; a steal carries
+   * them through the air into the thief's keep. `apply` updates the numbers
+   * when the pieces leave. Returns null when the loss has no special look.
+   */
+  resourcesTaken(e: ResourcesChanged, ctx: FxContext, apply: () => void): Promise<void> | null {
+    if (settings.get().reducedMotion) return null;
+    const pieces = piecesFor(e.delta);
+    if (!pieces.length) return null;
+    const side = ctx.side(e.player);
+    const p = pan(ctx, e.player);
+    const card = e.reason.kind === 'card' ? e.reason.id : null;
+    if (card === 'drenaje' || (card === 'espejismo' && currentCard === 'drenaje')) {
+      audio.play('tornado', 0.5, { pan: p });
+      ctx.field.shake(4);
+      ctx.field.hitCastle(side, 0x9a7ad0, 0.4);
+      return ctx.field.vortex(side, pieces, apply, ms(2600));
+    }
+    if (e.to !== undefined) {
+      audio.play('steal', 0.5, { pan: p });
+      return ctx.field.carry(side, ctx.side(e.to), pieces, apply, () => audio.play('resource', 0.5, { pan: pan(ctx, e.to!) }), ms(820));
+    }
+    return null;
   },
 
   async structureLost(seat: PlayerId, target: 'keep' | 'wall', amount: number, ctx: FxContext, heights: { keep: number; wall: number }): Promise<void> {

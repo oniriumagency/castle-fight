@@ -158,4 +158,9 @@ export function emblemSvg(name: EmblemName, cls = ''): string {
   return `<svg class="emblem-icon ${cls}" viewBox="0 0 24 24" stroke="#1a1208" stroke-width=".7" stroke-linejoin="round" aria-hidden="true">${EMBLEMS[name]}</svg>`;
 }
 
+/** An emblem as a standalone SVG file (for drawing it into a texture). */
+export function emblemFile(name: EmblemName, size = 96): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" stroke="#1a1208" stroke-width=".7" stroke-linejoin="round">${EMBLEMS[name]}</svg>`;
+}
+
 export const SCHOOL_EMBLEM: Record<School, EmblemName> = { construccion: 'piedra', asalto: 'acero', arcano: 'mana' };

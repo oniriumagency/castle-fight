@@ -22,7 +22,7 @@ export type Cue =
   | 'build' | 'buildBig' | 'launch' | 'launchArcane' | 'hit' | 'hitBig' | 'pierce' | 'blocked' | 'crumble' | 'keepFall' | 'wallSwap'
   // Statuses and economy
   | 'burn' | 'frost' | 'shield' | 'cleanse' | 'enchant' | 'drawbridge' | 'reveal' | 'extraTurn'
-  | 'resource' | 'resourceLoss' | 'worker' | 'workerLoss'
+  | 'resource' | 'resourceLoss' | 'worker' | 'workerLoss' | 'tornado' | 'steal'
   // Heroes
   | 'ultimateReady' | 'ultimate'
   | 'ultArquitecta' | 'ultMariscal' | 'ultHechicera' | 'ultAlquimista' | 'ultSaboteadora' | 'ultGuardian'
@@ -646,6 +646,31 @@ export const RECIPES: Record<Cue, Recipe> = {
     level: 0.14,
     vary: 0.03,
     fn: (s) => s.tone(660, 160, { type: 'triangle', gain: 0.04, to: 420 }),
+  },
+  // Drenaje: wind gathering into a howling funnel, then blowing away.
+  tornado: {
+    len: 3,
+    level: 0.6,
+    verb: 0.35,
+    vary: 0.04,
+    fn: (s) => {
+      s.noise(2600, { color: 'brown', gain: 0.6, shape: 'swell', attack: 300, filter: { freq: 260, to: 120 } });
+      s.noise(2500, { color: 'pink', gain: 0.4, shape: 'swell', attack: 250, filter: { type: 'bandpass', freq: 280, to: 1100, q: 3 } });
+      s.noise(2000, { color: 'pink', gain: 0.18, delay: 350, shape: 'swell', filter: { type: 'bandpass', freq: 900, to: 2400, q: 6 } });
+      for (let i = 0; i < 6; i++) s.noise(70, { color: 'white', gain: 0.05, delay: 500 + i * 230, filter: { type: 'bandpass', freq: 2600 + Math.random() * 1500, q: 2 } });
+    },
+  },
+  // A steal: a quick whoosh and a sly little glide.
+  steal: {
+    len: 0.9,
+    level: 0.3,
+    verb: 0.25,
+    vary: 0.05,
+    fn: (s) => {
+      s.noise(600, { color: 'pink', gain: 0.3, shape: 'swell', filter: { type: 'bandpass', freq: 500, to: 2200, q: 2 } });
+      s.tone(880, 260, { type: 'triangle', gain: 0.05, to: 1320, delay: 120 });
+      s.tone(1320, 200, { type: 'triangle', gain: 0.035, to: 990, delay: 300 });
+    },
   },
   worker: {
     len: 0.45,

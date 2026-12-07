@@ -1351,15 +1351,23 @@ class BoardScreen implements Screen {
         const p = shown[e.player];
         const panel = this.panels[this.sideOf(e.player)];
         let gained = false;
-        for (const res of RESOURCES) {
-          const d = e.delta[res] ?? 0;
-          if (!d) continue;
-          gained ||= d > 0;
-          p.resources[res] = Math.max(0, p.resources[res] + d);
-          this.floatAt(panel.resourceRow(res), d > 0 ? `+${d}` : `−${-d}`, d > 0 ? 'build' : 'damage');
-        }
-        this.render();
-        audio.play(gained ? 'resource' : 'resourceLoss', 0.5, { pan: this.sideOf(e.player) === 0 ? -0.4 : 0.4 });
+        const apply = (): void => {
+          for (const res of RESOURCES) {
+            const d = e.delta[res] ?? 0;
+            if (!d) continue;
+            gained ||= d > 0;
+            p.resources[res] = Math.max(0, p.resources[res] + d);
+            this.floatAt(panel.resourceRow(res), d > 0 ? `+${d}` : `−${-d}`, d > 0 ? 'build' : 'damage');
+          }
+          this.render();
+          audio.play(gained ? 'resource' : 'resourceLoss', 0.5, { pan: this.sideOf(e.player) === 0 ? -0.4 : 0.4 });
+        };
+        // Some cards take resources with a look of their own (a whirlwind, a theft).
+        const taken = fx.resourcesTaken(e, ctx, () => {
+          if (!this.destroyed) apply();
+        });
+        if (taken) await taken;
+        else apply();
         await wait(260);
         break;
       }
