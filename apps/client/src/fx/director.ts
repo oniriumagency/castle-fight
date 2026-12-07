@@ -561,7 +561,7 @@ export const fx = {
     audio.play('extraTurn');
     if (!settings.get().reducedMotion) {
       audio.play('hourglass', 0.5, { pan: pan(ctx, seat) });
-      void ctx.field.hourglass(ctx.side(seat), ms(1900));
+      void ctx.field.hourglass(ctx.side(seat), ms(2200));
     }
     ctx.field.ring(at.x, at.y, 0x7fdcf5, 180, 900, 0.8);
     ctx.field.burst(at.x, at.y, { count: 20, texture: 'crystal', color: [0x7fdcf5, 0xffffff], speed: 2.5, gravity: 0, size: 12, life: 1100 });

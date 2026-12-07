@@ -373,14 +373,14 @@ export function flareTexture(size = 128): Texture {
  * the browser has decoded the image (a few milliseconds, long before a card
  * needs it).
  */
-export function svgTexture(svg: string, size = 96): Texture {
-  return once(`svg:${size}:${svg}`, () => {
-    const [c, g] = canvas(size, size);
+export function svgTexture(svg: string, size = 96, height = size): Texture {
+  return once(`svg:${size}x${height}:${svg}`, () => {
+    const [c, g] = canvas(size, height);
     const texture = Texture.from(c);
     const img = new Image();
     img.onload = () => {
-      g.clearRect(0, 0, size, size);
-      g.drawImage(img, 0, 0, size, size);
+      g.clearRect(0, 0, size, height);
+      g.drawImage(img, 0, 0, size, height);
       texture.source.update();
     };
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

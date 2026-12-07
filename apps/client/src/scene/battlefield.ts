@@ -1466,6 +1466,7 @@ export class Battlefield {
         `<circle cx="29" cy="10" r="5.6" fill="${ink}"/>` +
         `</svg>`,
       96,
+      128,
     );
   }
 
@@ -1514,65 +1515,138 @@ export class Battlefield {
   }
 
   /**
-   * An hourglass appears high over the keep, turns over in one stroke and
-   * pours a stream of golden sand while rings of time spread out (Reloj de Arena).
+   * The hourglass of the card (Reloj de Arena): dark wrought-iron frame with
+   * scrollwork and twisted pillars, glowing turquoise sand. It appears high
+   * over the keep, turns over in one stroke and pours its sand, wrapped in
+   * swirling cyan wisps, sparkles and a few drifting autumn leaves.
    */
-  hourglass(player: PlayerId, ms = 1900): Promise<void> {
+  hourglass(player: PlayerId, ms = 2200): Promise<void> {
     const keep = this.anchor(player, 'keep');
+    const iron = '#2e2a26';
+    const bronze = '#6e5e44';
+    const rim = '#f2c66a';
     const sprite = this.takeSprite(
       svgTexture(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="192" viewBox="0 0 64 96" stroke-linejoin="round">` +
-          `<path d="M14 10 H50 C50 30 36 40 34 48 C36 56 50 66 50 86 H14 C14 66 28 56 30 48 C28 40 14 30 14 10Z" fill="#cfeaff" fill-opacity=".28" stroke="#f2fbff" stroke-width="1.6"/>` +
-          `<path d="M20 70 C24 64 30 60 32 52 C34 60 40 64 44 70 C44 78 46 82 48 84 H16 C18 82 20 78 20 70Z" fill="#f4c860"/>` +
-          `<path d="M24 22 H40 C38 28 34 32 32 36 C30 32 26 28 24 22Z" fill="#f4c860"/>` +
-          `<path d="M18 14 C19 24 24 30 28 36" fill="none" stroke="#fff" stroke-width="1.4" opacity=".7"/>` +
-          `<rect x="9" y="10" width="4" height="76" fill="#7a4a1e" stroke="#2a1608" stroke-width="1"/>` +
-          `<rect x="51" y="10" width="4" height="76" fill="#7a4a1e" stroke="#2a1608" stroke-width="1"/>` +
-          `<rect x="4" y="2" width="56" height="9" rx="3" fill="#d9a03c" stroke="#2a1608" stroke-width="1.4"/>` +
-          `<rect x="4" y="85" width="56" height="9" rx="3" fill="#d9a03c" stroke="#2a1608" stroke-width="1.4"/>` +
+        `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="288" viewBox="0 0 96 144" stroke-linejoin="round" stroke-linecap="round">` +
+          // Glass and sand (drawn first, the frame goes over it).
+          `<path d="M20 26 C20 52 40 62 46 72 C40 82 20 92 20 118 H76 C76 92 56 82 50 72 C56 62 76 52 76 26 Z" fill="#9ff6ff" fill-opacity=".16" stroke="#d8fbff" stroke-opacity=".8" stroke-width="1.2"/>` +
+          `<path d="M24 116 C26 100 38 92 48 86 C58 92 70 100 72 116 Z" fill="#33d6e0"/>` +
+          `<path d="M30 112 C34 102 42 96 48 92 C54 96 60 102 64 112 Z" fill="#9ffcff" opacity=".75"/>` +
+          `<path d="M34 34 H62 C60 44 52 50 48 56 C44 50 36 44 34 34 Z" fill="#33d6e0" opacity=".85"/>` +
+          `<path d="M47.3 58 V84" stroke="#bffcff" stroke-width="1.4" opacity=".9"/>` +
+          `<path d="M25 30 C26 48 36 58 42 66" fill="none" stroke="#fff" stroke-width="1.6" opacity=".55"/>` +
+          // Twisted iron pillars.
+          `<path d="M12 24 V120" stroke="${iron}" stroke-width="7"/><path d="M84 24 V120" stroke="${iron}" stroke-width="7"/>` +
+          `<path d="M9 32 l6 5 M9 44 l6 5 M9 56 l6 5 M9 68 l6 5 M9 80 l6 5 M9 92 l6 5 M9 104 l6 5" stroke="${bronze}" stroke-width="1.6"/>` +
+          `<path d="M81 32 l6 5 M81 44 l6 5 M81 56 l6 5 M81 68 l6 5 M81 80 l6 5 M81 92 l6 5 M81 104 l6 5" stroke="${bronze}" stroke-width="1.6"/>` +
+          `<path d="M87 26 V118" stroke="${rim}" stroke-width="1" opacity=".8"/>` +
+          // Scrollwork brackets at the four corners.
+          `<path d="M16 28 C26 28 30 34 26 40 C23 44 18 40 21 36 M80 28 C70 28 66 34 70 40 C73 44 78 40 75 36 M16 116 C26 116 30 110 26 104 C23 100 18 104 21 108 M80 116 C70 116 66 110 70 104 C73 100 78 104 75 108" fill="none" stroke="${iron}" stroke-width="3.2"/>` +
+          `<path d="M16 28 C26 28 30 34 26 40 M80 28 C70 28 66 34 70 40 M16 116 C26 116 30 110 26 104 M80 116 C70 116 66 110 70 104" fill="none" stroke="${bronze}" stroke-width="1"/>` +
+          // Heavy round plates, top and bottom, rim-lit in gold.
+          `<path d="M4 16 C4 10 92 10 92 16 V24 C92 30 4 30 4 24 Z" fill="${iron}" stroke="#14110e" stroke-width="1.2"/>` +
+          `<ellipse cx="48" cy="15" rx="44" ry="5.5" fill="#4a423a" stroke="${bronze}" stroke-width="1.2"/>` +
+          `<path d="M8 22 C20 27 76 27 88 22" fill="none" stroke="${bronze}" stroke-width="1.4"/>` +
+          `<path d="M4 120 C4 114 92 114 92 120 V128 C92 134 4 134 4 128 Z" fill="${iron}" stroke="#14110e" stroke-width="1.2"/>` +
+          `<ellipse cx="48" cy="119" rx="44" ry="5.5" fill="#4a423a" stroke="${bronze}" stroke-width="1.2"/>` +
+          `<path d="M8 126 C20 131 76 131 88 126" fill="none" stroke="${bronze}" stroke-width="1.4"/>` +
+          `<path d="M60 131 C76 130 88 128 91 124 M62 27 C76 26 88 24 91 20" fill="none" stroke="${rim}" stroke-width="1.4" opacity=".9"/>` +
           `</svg>`,
-        128,
+        192,
+        288,
       ),
     );
     if (!sprite) return Promise.resolve();
     sprite.blendMode = 'normal';
     sprite.tint = 0xffffff;
     const cx = keep.x;
-    const cy = Math.max(70, keep.y - 110);
-    const size = 104;
-    const k = size / Math.max(1, sprite.texture.height || 192);
-    this.flare(cx, cy, 0xffd27a, 260, 900, 0.5);
-    this.rays(cx, cy, 0xffd27a, 360, ms, 0.35);
-    let rang = 0;
+    const cy = Math.max(100, keep.y - 130);
+    const height = 140;
+    const k = height / Math.max(1, sprite.texture.height || 288);
+    const halo = this.takeSprite(this.textures.glow);
+    if (halo) {
+      halo.blendMode = 'add';
+      halo.tint = 0x30d8e0;
+    }
+    const wisps = new Graphics();
+    this.fxLayer.addChildAt(wisps, Math.max(0, this.fxLayer.getChildIndex(sprite)));
+    const ribbons = Array.from({ length: effectsLow() ? 3 : 6 }, (_, i) => ({ phase: (i / 6) * Math.PI * 2, tilt: (Math.random() - 0.5) * 0.6, width: 1.5 + Math.random() * 2.5, color: [0x5ff2f2, 0x9ffcff, 0x30c8d8][i % 3] }));
+    this.flare(cx, cy, 0x40e0e8, 220, 900, 0.45);
+    let flipped = false;
     let frame = 0;
     return this.tweens
       .run(
         ms,
         (t) => {
           frame++;
-          const appear = Math.min(1, t / 0.15);
-          const pop = appear < 1 ? 1 + Math.sin(appear * Math.PI) * 0.15 : 1;
+          const appear = Math.min(1, t / 0.14);
+          const pop = appear < 1 ? 1 + Math.sin(appear * Math.PI) * 0.12 : 1;
+          const fade = t > 0.86 ? (1 - t) / 0.14 : 1;
+          const y = cy + Math.sin(t * 5) * 4;
           sprite.scale.set(k * appear * pop);
-          sprite.position.set(cx, cy + Math.sin(t * 6) * 3);
-          // Turns over between 20% and 45%.
-          const turn = Math.min(1, Math.max(0, (t - 0.2) / 0.25));
-          sprite.rotation = Math.PI * (turn < 0.5 ? 2 * turn * turn : 1 - (-2 * turn + 2) ** 2 / 2);
-          sprite.alpha = t > 0.85 ? (1 - t) / 0.15 : 1;
-          if (turn >= 1 && rang === 0) {
-            rang = 1;
-            this.ring(cx, cy, 0xffe7a0, 180, 800, 0.8);
-            this.burst(cx, cy, { count: 16, texture: 'spark', color: [0xffe066, 0xffffff], speed: 5, gravity: 0.04, drag: 0.95, size: 16, life: 600 });
+          sprite.position.set(cx, y);
+          // Turns over between 18% and 42%, with a slight overshoot wobble after.
+          const turn = Math.min(1, Math.max(0, (t - 0.18) / 0.24));
+          const eased = turn < 0.5 ? 2 * turn * turn : 1 - (-2 * turn + 2) ** 2 / 2;
+          const wobble = turn >= 1 ? Math.sin((t - 0.42) * 30) * Math.max(0, 0.08 - (t - 0.42) * 0.3) : 0;
+          sprite.rotation = Math.PI * eased + wobble;
+          sprite.alpha = fade;
+          if (halo) {
+            halo.position.set(cx, y);
+            halo.scale.set((height * 0.9 * appear) / 32);
+            halo.alpha = (0.3 + Math.sin(t * 20) * 0.05) * fade;
+          }
+          // Swirling turquoise wisps around the glass, brighter in front.
+          wisps.clear();
+          for (const r of ribbons) {
+            const spin = t * 9 + r.phase;
+            let prevFront: boolean | null = null;
+            for (let n = 0; n <= 14; n++) {
+              const u = n / 14;
+              const a = spin + u * 2.6;
+              const rx = height * (0.42 + 0.18 * Math.sin(u * Math.PI));
+              const px = cx + Math.cos(a) * rx * appear;
+              const py = y + (u - 0.5) * height * 1.25 + Math.sin(a) * 10 + Math.cos(a) * rx * r.tilt;
+              const front = Math.sin(a) > 0;
+              if (prevFront === null) wisps.moveTo(px, py);
+              else {
+                wisps.lineTo(px, py);
+                if (front !== prevFront || n === 14) {
+                  wisps.stroke({ width: r.width * (prevFront ? 1 : 0.6), color: r.color, alpha: (prevFront ? 0.75 : 0.25) * fade * appear * Math.sin(u * Math.PI + 0.2), cap: 'round' });
+                  wisps.moveTo(px, py);
+                }
+              }
+              prevFront = front;
+            }
+          }
+          if (turn >= 1 && !flipped) {
+            flipped = true;
+            this.ring(cx, y, 0x9ffcff, 110, 700, 0.6);
+            this.flare(cx, y, 0x9ffcff, 200, 500, 0.6);
+            this.burst(cx, y, { count: 18, texture: 'crystal', color: [0x5ff2f2, 0xffffff, 0x9ffcff], speed: 4.5, gravity: 0.02, drag: 0.95, size: 12, life: 800 });
           }
           // Sand pours through the neck once it has turned.
-          if (turn >= 1 && t < 0.85) {
-            this.burst(cx, cy - 2, { count: 1, color: [0xffd27a, 0xf4c860], speed: 1.4, angle: Math.PI / 2, spread: 0.08, gravity: 0.08, size: 5, life: 380 });
-            if (frame % 14 === 0) this.ring(cx, cy, 0xffd27a, 120 + rang * 20, 900, 0.45);
-            if (frame % 14 === 0) rang++;
+          if (flipped && t < 0.86) {
+            this.burst(cx, y - 4, { count: 1, color: [0x9ffcff, 0x5ff2f2], speed: 1.6, angle: Math.PI / 2, spread: 0.06, gravity: 0.05, size: 6, life: 340 });
+          }
+          if (frame % 2 === 0 && fade > 0.3) {
+            this.burst(cx, y, { count: 1, texture: 'crystal', color: [0x9ffcff, 0xffffff, 0x5ff2f2], speed: 0.8, angle: -Math.PI / 2, spread: 2.4, gravity: -0.02, size: 8, life: 1000, area: { w: height * 0.9, h: height * 1.1 } });
+          }
+          // Golden embers off the bottom rim and a few autumn leaves drifting by.
+          if (frame % 5 === 0 && fade > 0.3) {
+            this.burst(cx, y + height * 0.46 * (flipped ? -1 : 1), { count: 1, texture: 'spark', color: [0xffd27a, 0xffb43c], speed: 1.2, angle: Math.PI / 2, spread: 1.6, gravity: 0.04, size: 10, life: 500, area: { w: height * 0.6, h: 4 } });
+          }
+          if (frame % 16 === 0 && fade > 0.5) {
+            this.burst(cx + (Math.random() - 0.5) * height * 1.6, y - height * 0.7, { count: 1, texture: 'rubble', color: [0xd08a30, 0xb8642a, 0xe0b050], speed: 0.6, angle: Math.PI / 2, spread: 1.2, gravity: 0.03, size: 9, life: 1600 });
           }
         },
         ease.linear,
       )
-      .then(() => this.releaseSprite(sprite));
+      .then(() => {
+        this.releaseSprite(sprite);
+        if (halo) this.releaseSprite(halo);
+        wisps.destroy();
+      });
   }
 
   /** A crescent moon glides down onto the keep and bursts into silver light (Égida Lunar). Resolves on landing. */
@@ -1683,24 +1757,49 @@ export class Battlefield {
       sprite.tint = 0xffffff;
       sprite.visible = false;
       const side = (i % 2 ? 1 : -1) * (0.6 + Math.random() * 0.8);
-      const start = from === 'ground' ? { x: base.x + side * w * 1.4, y: base.y - 4 } : { x: keep.x + side * w * 1.2, y: Math.max(-30, keep.y - 260 - Math.random() * 60) };
+      // From the ground: in the open grass in front of the castle, towards the middle of the field.
+      const inward = player === 1 ? -1 : 1;
+      const start = from === 'ground' ? { x: base.x + inward * w * (1.6 + i * 0.55) + (Math.random() - 0.5) * 20, y: base.y + 16 } : { x: keep.x + side * w * 1.2, y: Math.max(-30, keep.y - 260 - Math.random() * 60) };
       const end = { x: keep.x + (Math.random() - 0.5) * 24, y: keep.y + 14 };
       const cx = (start.x + end.x) / 2 + (from === 'ground' ? side * 20 : 0);
-      const cy = from === 'ground' ? Math.min(start.y, end.y) - 90 - Math.random() * 40 : (start.y + end.y) / 2;
+      const cy = from === 'ground' ? Math.min(start.y, end.y) - 140 - Math.random() * 40 : (start.y + end.y) / 2;
       const glow = res === 'mana' ? 0x7fdcf5 : res === 'acero' ? 0xdfe6ee : 0xe0b25a;
       let swapped = !transmute;
       let frame = 0;
-      return new Promise<void>((r) => setTimeout(r, i * 110))
+      return new Promise<void>((r) => setTimeout(r, i * (from === 'ground' ? 220 : 110)))
         .then(() => {
+          if (from === 'ground') {
+            // The ground cracks open and the block heaves out of it before it flies.
+            this.shake(2);
+            this.groundDust(start.x, start.y, 90, 1.4, 0xa08a6a);
+            this.burst(start.x, start.y, { count: 16, texture: 'rubble', color: [0x8a7458, 0x6e5a44, 0xa89070], speed: 3.6, angle: -Math.PI / 2, spread: 1.4, gravity: 0.3, size: 11, life: 1000 });
+            this.burst(start.x, start.y, { count: 7, texture: 'smoke', color: [0xa08a6a, 0xc0a880], speed: 1.8, angle: -Math.PI / 2, spread: 1.8, gravity: -0.01, size: 70, life: 1300, alpha: 0.7 });
+          }
           sprite.visible = true;
-          if (from === 'ground') this.burst(start.x, start.y, { count: 4, texture: 'rubble', speed: 2.4, angle: -Math.PI / 2, spread: 1.2, gravity: 0.3, size: 6, life: 700 });
-          return this.tweens.run(ms, (t) => {
+          const flight = from === 'ground' ? ms * 1.35 : ms;
+          return this.tweens.run(flight, (t) => {
             frame++;
-            const x = (1 - t) ** 2 * start.x + 2 * (1 - t) * t * cx + t * t * end.x;
-            const y = (1 - t) ** 2 * start.y + 2 * (1 - t) * t * cy + t * t * end.y;
+            // From the ground the block first heaves slowly out of the earth, shaking, then flies.
+            const heave = from === 'ground' ? 0.32 : 0;
+            let x: number;
+            let y: number;
+            let rise = 1;
+            if (t < heave) {
+              const u = t / heave;
+              rise = 0.35 + 0.65 * u;
+              x = start.x + Math.sin(u * 40) * 2;
+              y = start.y - 34 * u * u;
+              if (frame % 2 === 0) this.burst(start.x, start.y, { count: 2, texture: 'rubble', color: [0x8a7458, 0x6e5a44, 0xa89070], speed: 2.4, angle: -Math.PI / 2, spread: 1.6, gravity: 0.3, size: 7, life: 700 });
+            } else {
+              const u = (t - heave) / (1 - heave);
+              const sx = start.x;
+              const sy = start.y - 34;
+              x = (1 - u) ** 2 * sx + 2 * (1 - u) * u * cx + u * u * end.x;
+              y = (1 - u) ** 2 * sy + 2 * (1 - u) * u * cy + u * u * end.y;
+              sprite.rotation += 0.1;
+            }
             sprite.position.set(x, y);
-            sprite.rotation += 0.1;
-            sprite.scale.set((38 * (1 - t * 0.35)) / Math.max(1, sprite.texture.width));
+            sprite.scale.set((40 * rise * (1 - Math.max(0, t - heave) * 0.4)) / Math.max(1, sprite.texture.width));
             if (!swapped && t > 0.45) {
               swapped = true;
               sprite.texture = this.pieceTexture(res);
