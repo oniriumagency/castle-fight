@@ -9,7 +9,9 @@
  * The bands are found from the silhouette: the shaft is the run of rows whose
  * width matches the median width of the middle of the picture. They can be
  * overridden in `art/castles/slices.json` as fractions of the trimmed height:
- * `{ "mariscal/keep": { "crown": 0.3, "base": 0.78 } }`.
+ * `{ "mariscal/keep": { "crown": 0.3, "base": 0.78 } }`. `flag: [x, y]` sets where the mast
+ * stands (fractions of the width and the trimmed height); `erase: [x0, y0, x1, y1]` clears a box
+ * of the painting (a weathervane the mast replaces).
  *
  * Writes `<piece>-crown.webp`, `<piece>-shaft.webp`, `<piece>-base.webp` (or
  * `ruins.webp`) and `castles/manifest.json`, which lists what exists.
@@ -521,13 +523,13 @@ async function stacked(input, outDir, piece, override) {
   await webp(skirtTop, width, skirt, join(outDir, `${piece}-skirt-top.webp`));
   await webp(skirtBottom, width, skirt, join(outDir, `${piece}-skirt-bottom.webp`));
   const shaft = evenTile(weather(seamless(band, width, len), width, input.split(/[\\/]/).slice(-2).join('/')), width, b);
-  const crownGlow = await glowOf(slice(0, b.crown), width, b.crown, stone);
-  const baseGlow = await glowOf(slice(b.base, height), width, height - b.base, stone);
-  if (crownGlow) await webp(crownGlow, width, b.crown, join(outDir, `${piece}-crown-glow.webp`));
-  if (baseGlow) await webp(baseGlow, width, height - b.base, join(outDir, `${piece}-base-glow.webp`));
-  await webp(slice(0, b.crown), width, b.crown, join(outDir, `${piece}-crown.webp`));
-  await webp(shaft.data, width, shaft.height, join(outDir, `${piece}-shaft.webp`));
-  await webp(slice(b.base, height), width, height - b.base, join(outDir, `${piece}-base.webp`));
+  // Bits of the painting the hero's mast stands in place of (a weathervane on the ridge), cleared.
+  if (override?.erase) {
+    const [ex0, ey0, ex1, ey1] = override.erase;
+    for (let y = Math.round(ey0 * height); y < Math.round(ey1 * height); y++) {
+      for (let x = Math.round(ex0 * width); x < Math.round(ex1 * width); x++) data[(y * width + x) * 4 + 3] = 0;
+    }
+  }
   // Apex: where the flag flies. A bare flagpole (a thin upright with nothing beside it for a good
   // stretch) wins over a taller spire tip; without one, the highest opaque pixel.
   const top = rows.findIndex(Boolean);
@@ -550,8 +552,40 @@ async function stacked(input, outDir, piece, override) {
     }
     if (len >= run && (!pole || len > pole.len)) pole = { x, y: y0, len };
   }
-  if (pole) apex = { x: pole.x, y: pole.y };
-  if (override?.flag) apex = { x: override.flag[0] * width, y: override.flag[1] * height };
+  // A painted pole's own thickness (its lower half, clear of the finial). A thin one is taken out of
+  // the painting and the hero's mast stands in its place, from its foot: a mast set on top of a
+  // much thinner painted one would show where they meet.
+  if (pole) {
+    const across = (y) => {
+      let l = pole.x;
+      let r = pole.x;
+      while (opaque(l - 1, y) && pole.x - l < side) l--;
+      while (opaque(r + 1, y) && r - pole.x < side) r++;
+      return [l, r];
+    };
+    const widths = [];
+    for (let y = pole.y + Math.floor(pole.len / 2); y < pole.y + pole.len; y++) {
+      const [l, r] = across(y);
+      widths.push([r - l + 1, (l + r) / 2]);
+    }
+    widths.sort((a, b) => a[0] - b[0]);
+    const [w, x] = widths[Math.floor(widths.length / 2)];
+    if (w <= width * 0.017) {
+      for (let y = pole.y; y < pole.y + pole.len; y++) {
+        const [l, r] = across(y);
+        for (let px = l - 1; px <= r + 1; px++) if (px >= 0 && px < width) data[(y * width + px) * 4 + 3] = 0;
+      }
+      apex = { x, y: pole.y + pole.len, w: 0 };
+    } else apex = { x, y: pole.y, w };
+  } else apex.w = 0;
+  const crownGlow = await glowOf(slice(0, b.crown), width, b.crown, stone);
+  const baseGlow = await glowOf(slice(b.base, height), width, height - b.base, stone);
+  if (crownGlow) await webp(crownGlow, width, b.crown, join(outDir, `${piece}-crown-glow.webp`));
+  if (baseGlow) await webp(baseGlow, width, height - b.base, join(outDir, `${piece}-base-glow.webp`));
+  await webp(slice(0, b.crown), width, b.crown, join(outDir, `${piece}-crown.webp`));
+  await webp(shaft.data, width, shaft.height, join(outDir, `${piece}-shaft.webp`));
+  await webp(slice(b.base, height), width, height - b.base, join(outDir, `${piece}-base.webp`));
+  if (override?.flag) apex = { x: override.flag[0] * width, y: override.flag[1] * height, w: 0 };
   return { light, plain, glow: { crown: !!crownGlow, base: !!baseGlow }, skirt, width, crown: b.crown, shaft: shaft.height, base: height - b.base, shaftLeft: b.shaftLeft, shaftWidth: b.shaftWidth, apex };
 }
 
@@ -1145,7 +1179,7 @@ async function ruins(input, outDir) {
 }
 
 /** Bump when the flag's cut changes, so flags already cut are cut again. */
-const FLAG_VERSION = 2;
+const FLAG_VERSION = 3;
 /** Height the painted flagpole is brought to (the cloth keeps the same scale). */
 const FLAG_POLE_HEIGHT = 640;
 
@@ -1212,6 +1246,8 @@ async function flagAsset(input, outDir) {
     pole: [poleR - poleL + 1, height - poleTop],
     // Where the pole's axis is across its own image, and how far below its tip the cloth begins.
     poleAxis: (left + right) / 2 - poleL,
+    // The pole's own thickness (image px), to match a pole painted on a roof.
+    shaft: right - left + 1,
     clothTop: top - poleTop,
     scale,
   };
@@ -1247,7 +1283,7 @@ export async function buildCastles(source, target) {
       const stale = Math.max(await mtime(input), await mtime(join(root, 'slices.json')));
       manifest[hero] ??= {};
       // Pieces cut before the skirts, the light side or the plain crown existed are cut again.
-      if (old[hero]?.[piece] && (piece === 'ruins' || (old[hero][piece].skirt && old[hero][piece].light !== undefined && old[hero][piece].plain !== undefined)) && (await mtime(probe)) >= stale) {
+      if (old[hero]?.[piece] && (piece === 'ruins' || (old[hero][piece].skirt && old[hero][piece].light !== undefined && old[hero][piece].plain !== undefined && old[hero][piece].apex?.w !== undefined)) && (await mtime(probe)) >= stale) {
         manifest[hero][piece] = old[hero][piece];
         continue;
       }

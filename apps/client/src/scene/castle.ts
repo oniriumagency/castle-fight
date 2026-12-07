@@ -187,6 +187,8 @@ class Tower {
   broken = false;
   /** Horizontal offset of the apex from the centre (painted towers: the flagpole). */
   apexX = 0;
+  /** Thickness of a flagpole painted at the apex (scene px; 0: none), which a mast set on it matches. */
+  poleW = 0;
   /** The painting this tower is made of, or null when it is drawn. */
   readonly painted: Stack | null;
   /** Painted towers are mirrored on the right-hand castle. */
@@ -250,6 +252,7 @@ class Tower {
         this.crown = fit.crown;
         this.apex = fit.apexY;
         this.apexX = fit.apexX;
+        this.poleW = fit.poleW;
       }
     }
     const key = `${Math.round(h / unit)}|${broken}|${this.w}|${unit}`;
@@ -2183,7 +2186,8 @@ export class Castle extends Container {
     let flagIndex = 0;
     // The hero's own banner flies where there is one; drawn cloth otherwise.
     // `clearY`: the cloth flies above this height, over a roof it would otherwise hide behind.
-    const cloth = (x: number, y: number, len: number, h: number, pennant: boolean, phase: number, dir: number, clearY = Infinity): void => {
+    // `poleW`: the thickness of a pole painted where the mast stands, so the two read as one pole.
+    const cloth = (x: number, y: number, len: number, h: number, pennant: boolean, phase: number, dir: number, clearY = Infinity, poleW = 0): void => {
       const own = this.painted?.ownFlag;
       if (own) {
         // The hero's own flag: a tall mast standing on the tip of the roof, the cloth flying from its top.
@@ -2212,8 +2216,9 @@ export class Castle extends Container {
         // A mast that must stand taller than the painted one is drawn longer, not thicker.
         const stretch = need / shown;
         const mast = need * s;
-        pole.scale.set(s, s * stretch);
-        pole.position.set(x - own.poleAxis * s, y + sink - mast);
+        const sx = poleW > 0 && own.shaft > 0 ? poleW / own.shaft : s;
+        pole.scale.set(sx, s * stretch);
+        pole.position.set(x - own.poleAxis * sx, y + sink - mast);
         f.draw(x, y + sink - mast + own.clothTop * s * stretch, own.cloth.width * s, 1, phase, dir);
         return;
       }
@@ -2252,9 +2257,9 @@ export class Castle extends Container {
     }
     // A painted Keep has its own flagpole: the flag flies from its tip.
     if (painted && !fallen && !k.broken && s.signature !== 'orb') {
-      // A pole off to one side flies its flag outward, clear of the roof.
+      // A pole off to one side flies its flag outward, clear of the roof (and above the braziers or turrets of its crown).
       const dir = WIND;
-      cloth(k.cx + k.apexX, k.topY + k.apex + k.w * 0.04, k.w * 0.8, k.w * 0.3, false, p, dir);
+      cloth(k.cx + k.apexX, k.topY + k.apex + k.w * 0.04, k.w * 0.8, k.w * 0.3, false, p, dir, k.topY - k.crown, k.poleW);
     } else if (painted && !fallen && !k.broken && this.painted?.ownFlag) {
       // The Sorceress's dome carries her telescope at its top: her flag stands on the shoulder of the
       // dome away from it, so it never hides the telescope.
@@ -2280,7 +2285,7 @@ export class Castle extends Container {
       if (t.painted) {
         const dir = WIND;
         // Its cloth flies clear above the tower's own crown: a brazier or a turret beside the pole would cover it.
-        cloth(t.cx + t.apexX, t.topY + t.apex + t.w * 0.05, t.w * 0.8, t.w * 0.26, true, p + t.index * 1.7, dir, t.topY - t.crown - t.w * 0.2);
+        cloth(t.cx + t.apexX, t.topY + t.apex + t.w * 0.05, t.w * 0.8, t.w * 0.26, true, p + t.index * 1.7, dir, t.topY - t.crown - t.w * 0.2, t.poleW);
         continue;
       }
       const top = t.topY + t.apex;
