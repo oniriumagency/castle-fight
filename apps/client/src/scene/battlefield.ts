@@ -1481,10 +1481,10 @@ export class Battlefield {
     if (!sprite) return Promise.resolve();
     sprite.blendMode = 'normal';
     sprite.tint = 0xffffff;
-    const h = 88;
+    const h = 42;
     const k = h / Math.max(1, sprite.texture.height || 128);
     const startX = base.x;
-    const y0 = base.y + 14 - h / 2;
+    const y0 = base.y + 8 - h / 2;
     const run = Math.min(380, this.width * 0.26);
     this.flare(startX, y0, 0xff8a40, 120, 400, 0.6);
     this.burst(startX, base.y - 4, { count: 6, texture: 'smoke', color: 0xa89070, speed: 1.6, spread: Math.PI * 0.8, gravity: -0.01, size: 36, life: 900, alpha: 0.5 });
@@ -1503,7 +1503,7 @@ export class Battlefield {
           sprite.rotation = dir * (0.12 + Math.sin(t * Math.PI * 18) * 0.06);
           sprite.alpha = t > 0.8 ? (1 - t) / 0.2 : 1;
           // The torch held up and back, and dust at the heels.
-          const torch = { x: x + dir * 22 * grow, y: y - 37 * grow };
+          const torch = { x: x + dir * 11 * grow, y: y - 18 * grow };
           this.burst(torch.x, torch.y, { count: 2, texture: 'flame', color: 0xffd060, colorTo: 0xff3a10, speed: 1.4, angle: -Math.PI / 2 - dir * 0.6, spread: 0.6, gravity: -0.05, size: 26, life: 420, alpha: sprite.alpha });
           if (frame % 4 === 0) this.flare(torch.x, torch.y, 0xff9a40, 90, 260, 0.5 * sprite.alpha);
           if (frame % 3 === 0) this.burst(x - dir * 8, base.y + 12, { count: 1, texture: 'smoke', color: 0xb8a080, speed: 0.8, angle: -Math.PI / 2 - dir * 1.1, spread: 0.6, gravity: -0.01, size: 22, life: 600, alpha: 0.45 * sprite.alpha });
