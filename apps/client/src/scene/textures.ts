@@ -288,18 +288,205 @@ export function raysTexture(size = 256, rays = 14): Texture {
 
 /** A soft, uneven puff for smoke and dust (normal blend, tinted). */
 export function smokeTexture(size = 64): Texture {
+  return smokeTextures(size, 1)[0]!;
+}
+
+/**
+ * Billowing smoke puffs: lumpy clusters of soft blobs, denser at the heart
+ * and torn at the edges, so a column of them reads as rolling smoke rather
+ * than round dots. Each variant has its own outline.
+ */
+export function smokeTextures(size = 96, variants = 4): Texture[] {
+  const out: Texture[] = [];
+  for (let v = 0; v < variants; v++) {
+    const [c, g] = canvas(size, size);
+    const rnd = rand(31 + v * 101);
+    const blobs = v === 0 ? 9 : 16;
+    for (let i = 0; i < blobs; i++) {
+      const a = rnd() * Math.PI * 2;
+      const d = Math.sqrt(rnd()) * size * 0.2;
+      const x = size / 2 + Math.cos(a) * d;
+      const y = size / 2 + Math.sin(a) * d * 0.85;
+      const rad = size * (0.12 + rnd() * 0.17);
+      const grad = g.createRadialGradient(x, y, 0, x, y, rad);
+      const k = v === 0 ? 0.32 : 0.16 + rnd() * 0.14;
+      grad.addColorStop(0, `rgba(255,255,255,${k})`);
+      grad.addColorStop(0.55, `rgba(255,255,255,${k * 0.55})`);
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, size, size);
+    }
+    if (v > 0) {
+      // Darker hollows inside the puff, so it has some body and light.
+      g.globalCompositeOperation = 'destination-out';
+      for (let i = 0; i < 5; i++) {
+        const x = size * (0.3 + rnd() * 0.4);
+        const y = size * (0.3 + rnd() * 0.4);
+        const rad = size * (0.05 + rnd() * 0.08);
+        const grad = g.createRadialGradient(x, y, 0, x, y, rad);
+        grad.addColorStop(0, 'rgba(0,0,0,0.25)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, size, size);
+      }
+      g.globalCompositeOperation = 'source-over';
+    }
+    out.push(Texture.from(c));
+  }
+  return out;
+}
+
+/**
+ * Flame tongues, white so they take any colour: a hot core low in the body,
+ * a ragged outline that splits into two or three licking tips, and soft
+ * edges built from stacked layers (no canvas blur, which Safari lacks).
+ * Drawn standing up, the base at 80 % of the height.
+ */
+export function flameTextures(variants = 5): Texture[] {
+  const out: Texture[] = [];
+  const W = 64;
+  const H = 112;
+  for (let v = 0; v < variants; v++) {
+    const [c, g] = canvas(W, H);
+    const rnd = rand(503 + v * 37);
+    const baseY = H * 0.8;
+    const tongue = (cx: number, half: number, tall: number, lean: number, alpha: number): void => {
+      // A teardrop: a round bottom, then a taper to a tip that bends with
+      // `lean`; its edge ripples with a couple of smooth waves.
+      const ph1 = rnd() * 6.28;
+      const ph2 = rnd() * 6.28;
+      const n = 40;
+      const bottom = baseY + half * 0.6;
+      const layers = 7;
+      for (let k = 0; k < layers; k++) {
+        const s = 1 - k * 0.12;
+        g.beginPath();
+        for (let i = 0; i <= n * 2; i++) {
+          const side = i <= n ? -1 : 1;
+          const u = i <= n ? i / n : (n * 2 - i) / n;
+          const round = 0.22;
+          const prof = u < round ? Math.sqrt(1 - ((round - u) / round) ** 2) : (1 - (u - round) / (1 - round)) ** 1.25;
+          const ripple = 1 + 0.12 * Math.sin(u * 9 + ph1 + side) * u + 0.06 * Math.sin(u * 17 + ph2) * u;
+          const width = half * s * prof * ripple;
+          const y = bottom - (tall + half * 0.6) * u * (0.55 + s * 0.45);
+          const x = cx + side * width + lean * tall * u * u;
+          if (i === 0) g.moveTo(x, y);
+          else g.lineTo(x, y);
+        }
+        g.closePath();
+        const grad = g.createLinearGradient(0, bottom, 0, bottom - tall - half);
+        grad.addColorStop(0, `rgba(255,255,255,${alpha})`);
+        grad.addColorStop(0.5, `rgba(255,255,255,${alpha * 0.8})`);
+        grad.addColorStop(1, `rgba(255,255,255,${alpha * 0.3})`);
+        g.fillStyle = grad;
+        g.globalAlpha = 0.2;
+        g.fill();
+      }
+      g.globalAlpha = 1;
+    };
+    // A wide body and one to three thinner tongues licking up from it.
+    tongue(W / 2, W * 0.34, H * 0.34, (rnd() - 0.5) * 0.35, 1);
+    const tips = 1 + Math.floor(rnd() * 3);
+    for (let i = 0; i < tips; i++) {
+      const off = (rnd() - 0.5) * W * 0.36;
+      tongue(W / 2 + off, W * (0.14 + rnd() * 0.08), H * (0.38 + rnd() * 0.22), (off / W) * 1.2 + (rnd() - 0.5) * 0.3, 0.85);
+    }
+    // The white-hot heart of the fire, low in the body.
+    const core = g.createRadialGradient(W / 2, baseY - H * 0.06, 0, W / 2, baseY - H * 0.06, W * 0.26);
+    core.addColorStop(0, 'rgba(255,255,255,0.7)');
+    core.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = core;
+    g.fillRect(0, 0, W, H);
+    out.push(Texture.from(c));
+  }
+  return out;
+}
+
+/** A tiny hot ember: a pin-point core in a soft halo (additive, tinted). */
+export function emberTexture(): Texture {
+  const [c, g] = canvas(24, 24);
+  const grad = g.createRadialGradient(12, 12, 0, 12, 12, 12);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.18, 'rgba(255,255,255,0.95)');
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.35)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 24, 24);
+  return Texture.from(c);
+}
+
+/**
+ * Shards of ice, in their own colours (not tinted): a long faceted splinter
+ * with a lit face, a shadowed face, a bright ridge and a thin dark rim, a
+ * little see-through like real ice.
+ */
+export function iceShardTextures(variants = 4): Texture[] {
+  const out: Texture[] = [];
+  for (let v = 0; v < variants; v++) {
+    const W = 40;
+    const H = 40;
+    const [c, g] = canvas(W, H);
+    const rnd = rand(907 + v * 13);
+    g.translate(W / 2, H / 2);
+    g.rotate((rnd() - 0.5) * 0.8);
+    const len = 15 + rnd() * 4;
+    const wid = 4 + rnd() * 4;
+    const tipA = -len;
+    const tipB = len * (0.45 + rnd() * 0.4);
+    const kink = (rnd() - 0.5) * wid;
+    const left = [0, tipA, -wid, -len * 0.25, -wid * 0.7 + kink * 0.3, len * 0.25, 0, tipB];
+    const right = [0, tipA, wid * 0.9, -len * 0.1 + kink, wid * 0.6, len * 0.35, 0, tipB];
+    const poly = (pts: number[], fill: string): void => {
+      g.beginPath();
+      g.moveTo(pts[0]!, pts[1]!);
+      for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i]!, pts[i + 1]!);
+      g.closePath();
+      g.fillStyle = fill;
+      g.fill();
+    };
+    poly(left, 'rgba(236,250,255,0.92)');
+    poly(right, 'rgba(120,184,226,0.85)');
+    // Bright ridge down the middle and a cold rim.
+    g.beginPath();
+    g.moveTo(0, tipA);
+    g.lineTo(0, tipB);
+    g.strokeStyle = 'rgba(255,255,255,0.95)';
+    g.lineWidth = 1.2;
+    g.stroke();
+    g.beginPath();
+    g.moveTo(left[0]!, left[1]!);
+    for (let i = 2; i < left.length; i += 2) g.lineTo(left[i]!, left[i + 1]!);
+    for (let i = right.length - 4; i >= 2; i -= 2) g.lineTo(right[i]!, right[i + 1]!);
+    g.closePath();
+    g.strokeStyle = 'rgba(40,96,140,0.55)';
+    g.lineWidth = 1;
+    g.stroke();
+    out.push(Texture.from(c));
+  }
+  return out;
+}
+
+/** A four-pointed twinkle for glints on ice and magic (additive, tinted). */
+export function glintTexture(size = 48): Texture {
   const [c, g] = canvas(size, size);
-  const rnd = rand(31);
-  for (let i = 0; i < 9; i++) {
-    const x = size * (0.3 + rnd() * 0.4);
-    const y = size * (0.3 + rnd() * 0.4);
-    const rad = size * (0.18 + rnd() * 0.18);
-    const grad = g.createRadialGradient(x, y, 0, x, y, rad);
-    grad.addColorStop(0, 'rgba(255,255,255,0.32)');
+  const r = size / 2;
+  const ray = (w: number, h: number): void => {
+    const grad = g.createRadialGradient(r, r, 0, r, r, Math.max(w, h));
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.3, 'rgba(255,255,255,0.5)');
     grad.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = grad;
-    g.fillRect(0, 0, size, size);
-  }
+    g.beginPath();
+    g.ellipse(r, r, w, h, 0, 0, Math.PI * 2);
+    g.fill();
+  };
+  ray(r, r * 0.08);
+  ray(r * 0.08, r);
+  const core = g.createRadialGradient(r, r, 0, r, r, r * 0.3);
+  core.addColorStop(0, 'rgba(255,255,255,1)');
+  core.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = core;
+  g.fillRect(0, 0, size, size);
   return Texture.from(c);
 }
 
@@ -335,22 +522,6 @@ export function crystalTexture(): Texture {
     g.lineTo(4, -10);
     g.stroke();
   }
-  return Texture.from(c);
-}
-
-/** A flame tongue: bright core, soft tip, drawn pointing up. */
-export function flameTexture(): Texture {
-  const [c, g] = canvas(32, 48);
-  const grad = g.createRadialGradient(16, 34, 0, 16, 30, 22);
-  grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.4, 'rgba(255,255,255,0.6)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad;
-  g.beginPath();
-  g.moveTo(16, 2);
-  g.bezierCurveTo(26, 18, 30, 30, 16, 46);
-  g.bezierCurveTo(2, 30, 6, 18, 16, 2);
-  g.fill();
   return Texture.from(c);
 }
 
