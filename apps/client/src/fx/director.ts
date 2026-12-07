@@ -432,19 +432,9 @@ export const fx = {
     const p = pan(ctx, seat);
     if (kind === 'burn') {
       audio.play('burn', 0.5, { pan: p });
-      // Burning pitch rains onto the castle, and it catches where it lands.
-      const hit = { x: at.x, y: at.y + 30 };
-      const drops = effectsLow() ? 2 : 3;
-      for (let i = 0; i < drops; i++) {
-        const lead = (side === 0 ? 1 : -1) * (120 + Math.random() * 120);
-        const land = { x: hit.x + (Math.random() - 0.5) * 50, y: hit.y + Math.random() * 30 };
-        setTimeout(() => void field.projectile({ x: land.x + lead, y: -30 }, land, 0xff8a30, ms(360), 'fire'), ms(i * 70));
-      }
-      setTimeout(() => {
-        ignite(field, hit);
-        field.hitCastle(side, 0xffa060, 0.3);
-      }, ms(360));
-      await wait(260);
+      // The castle catches fire where it stands.
+      ignite(field, { x: at.x, y: at.y + 30 });
+      field.hitCastle(side, 0xffa060, 0.3);
     } else if (kind === 'frost') {
       audio.play('frost', 0.5, { pan: p });
       // A lance of ice falls on the Keep and bursts into frost.
