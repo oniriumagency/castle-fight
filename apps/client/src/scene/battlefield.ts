@@ -1248,7 +1248,16 @@ export class Battlefield {
       wisps.push({ sprite, h: Math.random(), angle: Math.random() * Math.PI * 2, spin: 0.011 + Math.random() * 0.006, rise: 0.00022 + Math.random() * 0.00018, size: streak ? 22 + Math.random() * 16 : 0.9 + Math.random() * 0.5, streak });
     };
     for (let i = 0; i < (low ? 34 : 80); i++) add(false);
-    for (let i = 0; i < (low ? 10 : 24); i++) add(true);
+    // The wind: many thin lines wrapped around the funnel, each a short arc of
+    // its ring, turning and climbing; brighter in front, faint behind.
+    interface Gust { h: number; angle: number; len: number; spin: number; rise: number; width: number; color: number }
+    const gusts: Gust[] = [];
+    const gustColors = [0xf2ecff, 0xd8ccf0, 0xbfb0dc, 0xe6f6ff];
+    for (let i = 0; i < (low ? 40 : 90); i++) {
+      gusts.push({ h: Math.random(), angle: Math.random() * Math.PI * 2, len: 0.6 + Math.random() * 1.4, spin: 0.012 + Math.random() * 0.006, rise: 0.00018 + Math.random() * 0.00016, width: 0.8 + Math.random() * 1.2, color: gustColors[i % gustColors.length] });
+    }
+    const wind = new Graphics();
+    this.fxLayer.addChild(wind);
 
     // The pieces it steals, torn out of the castle one after another.
     interface Piece { sprite: Sprite; x0: number; y0: number; start: number; angle: number; h0: number; glow: number }
@@ -1305,8 +1314,36 @@ export class Battlefield {
             } else {
               wsp.sprite.rotation += 0.02;
               wsp.sprite.scale.set(k);
-              wsp.sprite.alpha = (0.85 + depth * 0.15) * edge * fade * grow;
+              wsp.sprite.alpha = (0.5 + depth * 0.15) * edge * fade * grow;
             }
+          }
+          wind.clear();
+          for (const g of gusts) {
+            g.angle += g.spin * dt * (1.7 - g.h * 0.8);
+            g.h += g.rise * dt;
+            if (g.h > 1) g.h -= 1;
+            const r = radius(g.h) * (0.4 + 0.6 * grow);
+            const cxh = axis(g.h);
+            const cyh = yAt(g.h);
+            const edge = Math.min(1, g.h * 8, (1 - g.h) * 6) * fade * grow;
+            if (edge <= 0.02) continue;
+            // The arc in a few steps, split where it passes behind the funnel.
+            const steps = 8;
+            let prevFront: boolean | null = null;
+            for (let k = 0; k <= steps; k++) {
+              const a = g.angle - (g.len * k) / steps;
+              const x = cxh + Math.cos(a) * r;
+              const y = cyh + Math.sin(a) * r * 0.2 - (g.len * k * 2) / steps;
+              const front = Math.sin(a) > 0;
+              if (prevFront === null) wind.moveTo(x, y);
+              else if (front !== prevFront) {
+                wind.lineTo(x, y);
+                wind.stroke({ width: g.width * (prevFront ? 1 : 0.7), color: g.color, alpha: (prevFront ? 0.85 : 0.22) * edge, cap: 'round' });
+                wind.moveTo(x, y);
+              } else wind.lineTo(x, y);
+              prevFront = front;
+            }
+            wind.stroke({ width: g.width * (prevFront ? 1 : 0.7), color: g.color, alpha: (prevFront ? 0.85 : 0.22) * edge, cap: 'round' });
           }
           // Dust whipped up where it touches the ground.
           if (frame % 3 === 0 && fade > 0.3 && lift < 20) {
@@ -1353,6 +1390,7 @@ export class Battlefield {
       )
       .then(() => {
         for (const wsp of wisps) this.releaseSprite(wsp.sprite);
+        wind.destroy();
         for (const p of loot) this.releaseSprite(p.sprite);
         if (!taken) onTaken?.();
       });
