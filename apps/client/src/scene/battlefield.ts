@@ -1448,6 +1448,307 @@ export class Battlefield {
     return Promise.all(flights).then(() => undefined);
   }
 
+  /** A small worker on the run with a torch, in a tunic of their trade's colour (Motín). */
+  private workerTexture(tunic: string): Texture {
+    // A dark running silhouette, tunic in the trade's colour, torch held high.
+    const ink = '#2b1e16';
+    return svgTexture(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="128" viewBox="0 0 48 64" stroke-linecap="round" stroke-linejoin="round" fill="none">` +
+        `<path d="M38 13 L42 2" stroke="#5a3418" stroke-width="3"/>` +
+        `<path d="M26 34 L17 43 L9 46" stroke="${ink}" stroke-width="6"/>` +
+        `<path d="M29 34 L37 44 L35 57" stroke="${ink}" stroke-width="6"/>` +
+        `<path d="M32 58 L39 58" stroke="${ink}" stroke-width="4"/>` +
+        `<path d="M8 44 L7 50" stroke="${ink}" stroke-width="4"/>` +
+        `<path d="M23 20 L14 28" stroke="${ink}" stroke-width="4.5"/>` +
+        `<path d="M21 17 Q27 14 32 17 L33 33 Q28 36 23 35 Z" fill="${tunic}" stroke="${ink}" stroke-width="1.6"/>` +
+        `<path d="M23 31 L33 30" stroke="${ink}" stroke-width="2.4"/>` +
+        `<path d="M31 19 L39 11" stroke="${ink}" stroke-width="4.5"/>` +
+        `<circle cx="29" cy="10" r="5.6" fill="${ink}"/>` +
+        `</svg>`,
+      96,
+    );
+  }
+
+  /**
+   * Mutiny: a worker storms out of the castle gate brandishing a torch and runs
+   * off the field, kicking up dust. `tunic`: the colour of their trade.
+   */
+  runaway(player: PlayerId, tunic: string, ms = 1500): Promise<void> {
+    const base = this.anchor(player, 'base');
+    // Out of the gate and off across the open field, where the grass shows them clearly.
+    const dir = player === 1 ? -1 : 1;
+    const sprite = this.takeSprite(this.workerTexture(tunic));
+    if (!sprite) return Promise.resolve();
+    sprite.blendMode = 'normal';
+    sprite.tint = 0xffffff;
+    const h = 88;
+    const k = h / Math.max(1, sprite.texture.height || 128);
+    const startX = base.x;
+    const y0 = base.y + 14 - h / 2;
+    const run = Math.min(380, this.width * 0.26);
+    this.flare(startX, y0, 0xff8a40, 120, 400, 0.6);
+    this.burst(startX, base.y - 4, { count: 6, texture: 'smoke', color: 0xa89070, speed: 1.6, spread: Math.PI * 0.8, gravity: -0.01, size: 36, life: 900, alpha: 0.5 });
+    let frame = 0;
+    return this.tweens
+      .run(
+        ms,
+        (t) => {
+          frame++;
+          const x = startX + dir * run * t;
+          const hop = Math.abs(Math.sin(t * Math.PI * 9)) * 7;
+          const y = y0 - hop;
+          const grow = Math.min(1, t / 0.12);
+          sprite.position.set(x, y);
+          sprite.scale.set(k * grow * dir, k * grow);
+          sprite.rotation = dir * (0.12 + Math.sin(t * Math.PI * 18) * 0.06);
+          sprite.alpha = t > 0.8 ? (1 - t) / 0.2 : 1;
+          // The torch held up and back, and dust at the heels.
+          const torch = { x: x + dir * 22 * grow, y: y - 37 * grow };
+          this.burst(torch.x, torch.y, { count: 2, texture: 'flame', color: 0xffd060, colorTo: 0xff3a10, speed: 1.4, angle: -Math.PI / 2 - dir * 0.6, spread: 0.6, gravity: -0.05, size: 26, life: 420, alpha: sprite.alpha });
+          if (frame % 4 === 0) this.flare(torch.x, torch.y, 0xff9a40, 90, 260, 0.5 * sprite.alpha);
+          if (frame % 3 === 0) this.burst(x - dir * 8, base.y + 12, { count: 1, texture: 'smoke', color: 0xb8a080, speed: 0.8, angle: -Math.PI / 2 - dir * 1.1, spread: 0.6, gravity: -0.01, size: 22, life: 600, alpha: 0.45 * sprite.alpha });
+        },
+        ease.linear,
+      )
+      .then(() => this.releaseSprite(sprite));
+  }
+
+  /**
+   * An hourglass appears high over the keep, turns over in one stroke and
+   * pours a stream of golden sand while rings of time spread out (Reloj de Arena).
+   */
+  hourglass(player: PlayerId, ms = 1900): Promise<void> {
+    const keep = this.anchor(player, 'keep');
+    const sprite = this.takeSprite(
+      svgTexture(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="192" viewBox="0 0 64 96" stroke-linejoin="round">` +
+          `<path d="M14 10 H50 C50 30 36 40 34 48 C36 56 50 66 50 86 H14 C14 66 28 56 30 48 C28 40 14 30 14 10Z" fill="#cfeaff" fill-opacity=".28" stroke="#f2fbff" stroke-width="1.6"/>` +
+          `<path d="M20 70 C24 64 30 60 32 52 C34 60 40 64 44 70 C44 78 46 82 48 84 H16 C18 82 20 78 20 70Z" fill="#f4c860"/>` +
+          `<path d="M24 22 H40 C38 28 34 32 32 36 C30 32 26 28 24 22Z" fill="#f4c860"/>` +
+          `<path d="M18 14 C19 24 24 30 28 36" fill="none" stroke="#fff" stroke-width="1.4" opacity=".7"/>` +
+          `<rect x="9" y="10" width="4" height="76" fill="#7a4a1e" stroke="#2a1608" stroke-width="1"/>` +
+          `<rect x="51" y="10" width="4" height="76" fill="#7a4a1e" stroke="#2a1608" stroke-width="1"/>` +
+          `<rect x="4" y="2" width="56" height="9" rx="3" fill="#d9a03c" stroke="#2a1608" stroke-width="1.4"/>` +
+          `<rect x="4" y="85" width="56" height="9" rx="3" fill="#d9a03c" stroke="#2a1608" stroke-width="1.4"/>` +
+          `</svg>`,
+        128,
+      ),
+    );
+    if (!sprite) return Promise.resolve();
+    sprite.blendMode = 'normal';
+    sprite.tint = 0xffffff;
+    const cx = keep.x;
+    const cy = Math.max(70, keep.y - 110);
+    const size = 104;
+    const k = size / Math.max(1, sprite.texture.height || 192);
+    this.flare(cx, cy, 0xffd27a, 260, 900, 0.5);
+    this.rays(cx, cy, 0xffd27a, 360, ms, 0.35);
+    let rang = 0;
+    let frame = 0;
+    return this.tweens
+      .run(
+        ms,
+        (t) => {
+          frame++;
+          const appear = Math.min(1, t / 0.15);
+          const pop = appear < 1 ? 1 + Math.sin(appear * Math.PI) * 0.15 : 1;
+          sprite.scale.set(k * appear * pop);
+          sprite.position.set(cx, cy + Math.sin(t * 6) * 3);
+          // Turns over between 20% and 45%.
+          const turn = Math.min(1, Math.max(0, (t - 0.2) / 0.25));
+          sprite.rotation = Math.PI * (turn < 0.5 ? 2 * turn * turn : 1 - (-2 * turn + 2) ** 2 / 2);
+          sprite.alpha = t > 0.85 ? (1 - t) / 0.15 : 1;
+          if (turn >= 1 && rang === 0) {
+            rang = 1;
+            this.ring(cx, cy, 0xffe7a0, 180, 800, 0.8);
+            this.burst(cx, cy, { count: 16, texture: 'spark', color: [0xffe066, 0xffffff], speed: 5, gravity: 0.04, drag: 0.95, size: 16, life: 600 });
+          }
+          // Sand pours through the neck once it has turned.
+          if (turn >= 1 && t < 0.85) {
+            this.burst(cx, cy - 2, { count: 1, color: [0xffd27a, 0xf4c860], speed: 1.4, angle: Math.PI / 2, spread: 0.08, gravity: 0.08, size: 5, life: 380 });
+            if (frame % 14 === 0) this.ring(cx, cy, 0xffd27a, 120 + rang * 20, 900, 0.45);
+            if (frame % 14 === 0) rang++;
+          }
+        },
+        ease.linear,
+      )
+      .then(() => this.releaseSprite(sprite));
+  }
+
+  /** A crescent moon glides down onto the keep and bursts into silver light (Égida Lunar). Resolves on landing. */
+  moonfall(player: PlayerId, ms = 900): Promise<void> {
+    const keep = this.anchor(player, 'keep');
+    const moon = this.takeSprite(
+      svgTexture(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><path d="M40 4 A28 28 0 1 0 60 44 A22 22 0 1 1 40 4Z" fill="#f2f7ff" stroke="#bcd8ff" stroke-width="1.5"/><circle cx="22" cy="40" r="3" fill="#d6e4f7"/><circle cx="30" cy="52" r="2" fill="#d6e4f7"/><circle cx="16" cy="28" r="2" fill="#d6e4f7"/></svg>`,
+        128,
+      ),
+    );
+    const glow = this.takeSprite(this.textures.glow);
+    if (!moon) return Promise.resolve();
+    moon.blendMode = 'normal';
+    moon.tint = 0xffffff;
+    if (glow) {
+      glow.blendMode = 'add';
+      glow.tint = 0xaee8ff;
+      glow.alpha = 0.7;
+    }
+    const start = { x: keep.x + (player === 1 ? -140 : 140), y: -60 };
+    const end = { x: keep.x, y: keep.y - 30 };
+    const size = 70;
+    let frame = 0;
+    return this.tweens
+      .run(
+        ms,
+        (t) => {
+          frame++;
+          const x = start.x + (end.x - start.x) * t;
+          const y = start.y + (end.y - start.y) * t;
+          const s = size * (0.7 + t * 0.4);
+          moon.position.set(x, y);
+          moon.scale.set(s / Math.max(1, moon.texture.width || 128));
+          moon.rotation = -0.4 + t * 0.4;
+          glow?.position.set(x, y);
+          glow?.scale.set((s * 3) / 32);
+          if (frame % 2 === 0) this.burst(x, y, { count: 2, texture: 'crystal', color: [0xaee8ff, 0xffffff], speed: 0.6, gravity: 0.02, size: 9, life: 700, area: { w: s * 0.6, h: s * 0.6 } });
+        },
+        ease.inOutCubic,
+      )
+      .then(() => {
+        this.releaseSprite(moon);
+        if (glow) this.releaseSprite(glow);
+        this.flash(0xdcecff, 0.25, 300);
+        this.flare(end.x, end.y, 0xdcecff, 340, 700, 0.8);
+        this.ring(end.x, end.y, 0xaee8ff, 260, 900, 0.9);
+        this.burst(end.x, end.y, { count: 30, texture: 'crystal', color: [0xaee8ff, 0xffffff, 0xd8c8ff], speed: 5, gravity: 0.02, drag: 0.96, size: 13, life: 900 });
+      });
+  }
+
+  /**
+   * A breath of frost from one castle to another: a cone of icy mist and
+   * snowflakes that rolls across the field. Resolves when it reaches the target.
+   */
+  frostBreath(from: PlayerId, to: PlayerId, power = 1, ms = 950): Promise<void> {
+    const src = this.anchor(from, 'keep');
+    const dst = this.anchor(to, 'keep');
+    const dstBase = this.anchor(to, 'base');
+    const target = { x: dst.x, y: (dst.y + dstBase.y) / 2 };
+    const mouth = { x: src.x + (dst.x > src.x ? 30 : -30), y: src.y + 10 };
+    const dist = Math.hypot(target.x - mouth.x, target.y - mouth.y);
+    const angle = Math.atan2(target.y - mouth.y, target.x - mouth.x);
+    const travel = 700;
+    const speed = (dist / (travel / 16.67)) * 1.05;
+    this.flare(mouth.x, mouth.y, 0xbff3ff, 160, 500, 0.7);
+    const emit = ms * 0.75;
+    let frame = 0;
+    const flow = this.tweens.run(
+      emit,
+      () => {
+        frame++;
+        this.burst(mouth.x, mouth.y, { count: Math.round(4 * power), texture: 'smoke', color: [0xf0faff, 0xd4f0ff, 0xb8e4f8], speed, angle, spread: 0.26, gravity: 0, drag: 1, size: 56, grow: 1.02, life: travel * 1.1, alpha: 0.85, area: { w: 14, h: 14 } });
+        this.burst(mouth.x, mouth.y, { count: Math.round(2 * power), color: [0xbff3ff, 0xffffff], speed, angle, spread: 0.18, gravity: 0, drag: 1, size: 34, life: travel, alpha: 0.6 });
+        this.burst(mouth.x, mouth.y, { count: Math.round(2 * power), texture: 'crystal', color: [0xffffff, 0xbff3ff, 0x7fdcf5], speed: speed * 1.05, angle, spread: 0.3, gravity: 0, drag: 1, size: 18, life: travel, area: { w: 8, h: 8 } });
+        if (frame % 2 === 0) this.burst(mouth.x, mouth.y, { count: 1, texture: 'spark', color: 0xe6faff, speed: speed * 1.1, angle, spread: 0.12, gravity: 0, drag: 1, size: 22, life: travel * 0.9 });
+      },
+      ease.linear,
+    );
+    void flow;
+    return new Promise<void>((r) => setTimeout(r, travel)).then(() => {
+      this.ring(target.x, target.y, 0xbff3ff, 200, 800, 0.9);
+      this.flare(target.x, target.y, 0xdff6ff, 260, 600, 0.6);
+      if (power > 1) {
+        // Prisión de Hielo: shards of ice burst out of the ground all around.
+        for (let i = 0; i < 3; i++) {
+          setTimeout(() => this.burst(dstBase.x, dstBase.y - 6, { count: 14, texture: 'crystal', color: [0xbff3ff, 0xffffff, 0x7fdcf5], speed: 6, angle: -Math.PI / 2, spread: 0.9, gravity: 0.18, size: 18, life: 900, area: { w: 200, h: 6 } }), i * 140);
+        }
+      }
+    });
+  }
+
+  /**
+   * Resources arriving at a castle (Cantera Abierta, Transmutación, Manantial
+   * de Maná...): pieces rise from the ground or fall from the sky and drop into
+   * the keep with a glint. `transmute`: they start as crystals and turn into
+   * what they become halfway. `onFirst` fires when the first one lands.
+   */
+  gather(player: PlayerId, pieces: Resource[], from: 'ground' | 'sky', onFirst?: () => void, transmute = false, ms = 760): Promise<void> {
+    const keep = this.anchor(player, 'keep');
+    const base = this.anchor(player, 'base');
+    const w = Math.max(50, this.castles[player].keepWidth);
+    let landed = false;
+    const flights = pieces.map((res, i) => {
+      const sprite = this.takeSprite(this.pieceTexture(transmute ? 'mana' : res));
+      if (!sprite) return Promise.resolve();
+      sprite.blendMode = 'normal';
+      sprite.tint = 0xffffff;
+      sprite.visible = false;
+      const side = (i % 2 ? 1 : -1) * (0.6 + Math.random() * 0.8);
+      const start = from === 'ground' ? { x: base.x + side * w * 1.4, y: base.y - 4 } : { x: keep.x + side * w * 1.2, y: Math.max(-30, keep.y - 260 - Math.random() * 60) };
+      const end = { x: keep.x + (Math.random() - 0.5) * 24, y: keep.y + 14 };
+      const cx = (start.x + end.x) / 2 + (from === 'ground' ? side * 20 : 0);
+      const cy = from === 'ground' ? Math.min(start.y, end.y) - 90 - Math.random() * 40 : (start.y + end.y) / 2;
+      const glow = res === 'mana' ? 0x7fdcf5 : res === 'acero' ? 0xdfe6ee : 0xe0b25a;
+      let swapped = !transmute;
+      let frame = 0;
+      return new Promise<void>((r) => setTimeout(r, i * 110))
+        .then(() => {
+          sprite.visible = true;
+          if (from === 'ground') this.burst(start.x, start.y, { count: 4, texture: 'rubble', speed: 2.4, angle: -Math.PI / 2, spread: 1.2, gravity: 0.3, size: 6, life: 700 });
+          return this.tweens.run(ms, (t) => {
+            frame++;
+            const x = (1 - t) ** 2 * start.x + 2 * (1 - t) * t * cx + t * t * end.x;
+            const y = (1 - t) ** 2 * start.y + 2 * (1 - t) * t * cy + t * t * end.y;
+            sprite.position.set(x, y);
+            sprite.rotation += 0.1;
+            sprite.scale.set((38 * (1 - t * 0.35)) / Math.max(1, sprite.texture.width));
+            if (!swapped && t > 0.45) {
+              swapped = true;
+              sprite.texture = this.pieceTexture(res);
+              this.flare(x, y, 0xc9a8ff, 110, 360, 0.9);
+              this.burst(x, y, { count: 8, texture: 'spark', color: [0xc9a8ff, 0xffffff, glow], speed: 3, gravity: 0, size: 14, life: 400 });
+            }
+            if (frame % 3 === 0) this.burst(x, y, { count: 1, color: swapped ? glow : 0x7fdcf5, speed: 0.3, gravity: 0, size: 10, life: 320 });
+          }, from === 'ground' ? ease.inOutCubic : ease.inCubic);
+        })
+        .then(() => {
+          this.releaseSprite(sprite);
+          this.flare(end.x, end.y, glow, 90, 320, 0.8);
+          this.burst(end.x, end.y, { count: 6, texture: 'spark', color: [glow, 0xffffff], speed: 3, gravity: 0.08, size: 14, life: 380 });
+          if (!landed) {
+            landed = true;
+            onFirst?.();
+          }
+        });
+    });
+    return Promise.all(flights).then(() => {
+      if (!landed) onFirst?.();
+    });
+  }
+
+  /** A quick blade slash across a point: a bright streak and sparks (Espía en la Corte). */
+  slash(x: number, y: number, size = 120): void {
+    const g = new Graphics();
+    this.fxLayer.addChild(g);
+    const a = { x: x - size * 0.5, y: y - size * 0.45 };
+    const b = { x: x + size * 0.5, y: y + size * 0.45 };
+    void this.tweens
+      .run(
+        260,
+        (t) => {
+          g.clear();
+          const ex = a.x + (b.x - a.x) * Math.min(1, t * 1.6);
+          const ey = a.y + (b.y - a.y) * Math.min(1, t * 1.6);
+          const sx = a.x + (b.x - a.x) * Math.max(0, t * 1.6 - 0.6);
+          const sy = a.y + (b.y - a.y) * Math.max(0, t * 1.6 - 0.6);
+          g.moveTo(sx, sy).lineTo(ex, ey).stroke({ width: 9, color: 0xc9a8ff, alpha: 0.35 * (1 - t), cap: 'round' });
+          g.moveTo(sx, sy).lineTo(ex, ey).stroke({ width: 3, color: 0xffffff, alpha: 1 - t * 0.6, cap: 'round' });
+        },
+        ease.outCubic,
+      )
+      .then(() => g.destroy());
+    this.burst(x, y, { count: 14, texture: 'spark', color: [0xffffff, 0xc9a8ff], speed: 5, angle: Math.atan2(b.y - a.y, b.x - a.x), spread: 1, gravity: 0.1, size: 16, life: 420 });
+  }
+
   /** A rocket that bursts into coloured sparks (victory). */
   firework(x: number, y: number, colors: number[]): void {
     const startY = this.groundY;
