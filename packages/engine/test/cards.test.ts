@@ -416,8 +416,9 @@ const CARD_TESTS: Record<string, () => void> = {
     expectExtraPlay(state);
   },
   transmutacion: () => {
-    const { state } = play('transmutacion');
+    const { state } = play('transmutacion', { keepTurn: false });
     expect(state.players[ME].resources).toEqual({ piedra: 53, acero: 53, mana: 48 });
+    expectExtraPlay(state);
   },
   'ojo-del-augur': () => {
     const before = scenario({ hand: ['ojo-del-augur', 'escaramuza', 'parapeto'], keepTurn: false });

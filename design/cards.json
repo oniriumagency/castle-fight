@@ -937,8 +937,8 @@
         "en": "Transmutation"
       },
       "text": {
-        "es": "Gana 3 Piedra y 3 Acero.",
-        "en": "Gain 3 Stone and 3 Steel."
+        "es": "Gana 3 Piedra y 3 Acero, y juega otra carta este turno.",
+        "en": "Gain 3 Stone and 3 Steel, and play another card this turn."
       },
       "art": "cards/transmutacion.jpg"
     },
