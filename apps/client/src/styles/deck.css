@@ -1,0 +1,652 @@
+/* The deck editor: collection on the left, the deck being built on the right. */
+
+.deck-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: max(10px, var(--safe-t)) max(12px, var(--safe-r)) max(10px, var(--safe-b)) max(12px, var(--safe-l));
+  background: radial-gradient(ellipse at 50% 0%, rgb(58 42 28 / 97%), rgb(16 12 9 / 98%) 70%);
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.22s, transform 0.22s;
+  --c-construccion: #e0a94a;
+  --c-asalto: #e36b5a;
+  --c-arcano: #6fd3f0;
+}
+
+.deck-editor.in {
+  opacity: 1;
+  transform: none;
+}
+
+.deck-editor .s-construccion { --sc: var(--c-construccion); }
+.deck-editor .s-asalto { --sc: var(--c-asalto); }
+.deck-editor .s-arcano { --sc: var(--c-arcano); }
+
+/* Header */
+.deck-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.deck-head h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 22px;
+  color: var(--gold-l);
+  text-shadow: 0 2px 8px rgb(0 0 0 / 70%);
+}
+
+.deck-counter {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 35%);
+  color: var(--muted);
+  font-size: 15px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.deck-counter strong {
+  font-family: var(--numeral);
+  font-size: 28px;
+  line-height: 1;
+  color: var(--ok);
+}
+
+.deck-counter.bad strong {
+  color: var(--danger);
+}
+
+.deck-counter.ok {
+  border-color: rgb(142 245 154 / 45%);
+}
+
+.deck-schools {
+  display: flex;
+  gap: 12px;
+}
+
+.deck-school {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--numeral);
+  font-size: 20px;
+  color: var(--ink);
+}
+
+.deck-school .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--sc);
+}
+
+.deck-curve {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  height: 44px;
+}
+
+.deck-bar {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  width: 26px;
+  height: 100%;
+}
+
+.deck-bar i {
+  width: 100%;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, var(--gold-l), var(--gold-d));
+  transition: height 0.25s ease-out;
+}
+
+.deck-bar small {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+.deck-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.deck-actions .btn {
+  min-height: 40px;
+  padding: 0.4em 1em;
+}
+
+/* Body */
+.deck-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(260px, 28vw, 360px);
+  gap: 12px;
+}
+
+.deck-collection,
+.deck-list {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.deck-section-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.deck-section-head h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  color: var(--gold);
+}
+
+.deck-filters {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.deck-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 2px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 30%);
+  color: var(--muted);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.deck-filter .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--sc);
+}
+
+.deck-filter:hover,
+.deck-filter:focus-visible {
+  color: var(--ink);
+  outline: none;
+  border-color: var(--gold);
+}
+
+.deck-filter.on {
+  color: #2a1606;
+  border-color: var(--gold-l);
+  background: linear-gradient(180deg, #f3c766, #a86c1c);
+}
+
+.deck-filter.on .icon {
+  color: #2a1606;
+}
+
+.deck-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr));
+  justify-items: center;
+  align-content: start;
+  gap: 14px 10px;
+  padding: 8px 4px 10px;
+  --tile: 124px;
+  overscroll-behavior: contain;
+}
+
+.deck-tile {
+  position: relative;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: transform 0.14s, filter 0.2s;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.deck-tile .card {
+  --w: var(--tile);
+  pointer-events: none;
+  filter: saturate(0.55) brightness(0.72);
+  transition: filter 0.2s;
+}
+
+.deck-tile.in .card {
+  filter: none;
+}
+
+.deck-tile:hover,
+.deck-tile:focus-visible {
+  transform: translateY(-4px);
+  outline: none;
+}
+
+.deck-tile:hover .card,
+.deck-tile:focus-visible .card {
+  filter: drop-shadow(0 0 8px rgb(255 200 90 / 55%));
+}
+
+.deck-tile.maxed {
+  cursor: default;
+}
+
+.deck-tile-count {
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  transform: translateX(-50%);
+  min-width: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--gold-d);
+  border-radius: 999px;
+  background: #1c140e;
+  color: var(--muted);
+  font-family: var(--numeral);
+  font-size: 15px;
+  line-height: 20px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 60%);
+}
+
+.deck-tile.in .deck-tile-count {
+  color: #2a1606;
+  border-color: var(--gold-l);
+  background: linear-gradient(180deg, #f3c766, #b97c22);
+}
+
+.deck-tile-new {
+  position: absolute;
+  top: 6px;
+  left: -4px;
+  padding: 0 8px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #8ef59a, #2f9a48);
+  color: #06260e;
+  font-family: var(--display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 18px;
+  text-transform: uppercase;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 60%);
+}
+
+.deck-tile-less,
+.deck-tile-zoom {
+  position: absolute;
+  top: -8px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--gold-d);
+  border-radius: 50%;
+  background: #241a12;
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 60%);
+}
+
+.deck-tile-less {
+  right: -8px;
+  border-color: #ffd2c8;
+  background: radial-gradient(circle at 35% 30%, #ff6b57, #c4211a 60%, #8e110c);
+  color: #fff;
+  font-weight: 700;
+}
+
+.deck-tile-less[hidden] {
+  display: none;
+}
+
+.deck-tile-zoom {
+  left: -8px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.deck-tile-zoom .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.deck-tile:hover .deck-tile-zoom,
+.deck-tile:focus-within .deck-tile-zoom {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  /* Touch: holding the card reads it. */
+  .deck-tile-zoom {
+    display: none;
+  }
+}
+
+.deck-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-style: italic;
+}
+
+/* The deck list */
+.deck-status {
+  margin: 0 0 0 auto;
+  font-size: 14px;
+  color: var(--ok);
+}
+
+.deck-status.bad {
+  color: var(--danger);
+}
+
+.deck-rows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: 2px;
+  overscroll-behavior: contain;
+}
+
+.deck-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto 30px 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 2px;
+  border-left: 3px solid var(--sc);
+  border-radius: 4px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--sc) 16%, transparent), rgb(0 0 0 / 28%) 60%);
+}
+
+.deck-row.flash {
+  animation: deckRowIn 0.5s ease-out;
+}
+
+@keyframes deckRowIn {
+  from { background-color: rgb(255 227 160 / 45%); transform: translateX(-6px); }
+}
+
+.deck-row-cost {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--sc);
+  border-radius: 50%;
+  background: rgb(0 0 0 / 45%);
+  color: var(--sc);
+  font-family: var(--numeral);
+  font-size: 17px;
+  line-height: 1;
+}
+
+.deck-row-name {
+  overflow: hidden;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: zoom-in;
+}
+
+.deck-row.r-rara .deck-row-name { color: #a9d8ff; }
+.deck-row.r-epica .deck-row-name { color: #d2a8ff; }
+.deck-row.r-legendaria .deck-row-name { color: #ffcf6b; }
+
+.deck-row-name:hover,
+.deck-row-name:focus-visible {
+  text-decoration: underline;
+  outline: none;
+}
+
+.deck-row-n {
+  font-family: var(--numeral);
+  font-size: 18px;
+  color: var(--gold-l);
+}
+
+.deck-row-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--gold-d);
+  border-radius: 6px;
+  background: linear-gradient(180deg, #554133, #281e17);
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.deck-row-btn:hover:not(:disabled),
+.deck-row-btn:focus-visible {
+  border-color: var(--gold);
+  filter: brightness(1.2);
+  outline: none;
+}
+
+.deck-row-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.deck-empty {
+  margin: 24px 8px;
+  color: var(--muted);
+  text-align: center;
+  font-style: italic;
+}
+
+.deck-editor .nudge {
+  animation: deckNudge 0.32s ease-in-out;
+}
+
+@keyframes deckNudge {
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+
+/* The deck button on the campaign map. */
+.campaign-deck-btn {
+  position: relative;
+  min-height: 38px;
+  padding: 0.3em 0.9em;
+}
+
+.campaign-deck-btn .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.campaign-deck-btn.fresh::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #1c140e;
+  border-radius: 50%;
+  background: var(--ok);
+  animation: deckFresh 1.6s ease-in-out infinite;
+}
+
+@keyframes deckFresh {
+  50% { transform: scale(1.3); box-shadow: 0 0 10px var(--ok); }
+}
+
+/* Narrow windows: the deck goes under the collection. */
+@media (max-width: 760px) and (orientation: portrait) {
+  .deck-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  .deck-curve {
+    display: none;
+  }
+}
+
+/* Phones in landscape: little height, so everything gets smaller and the hint goes. */
+@media (max-height: 520px) {
+  .deck-editor {
+    gap: 6px;
+    padding-top: max(6px, var(--safe-t));
+    padding-bottom: max(6px, var(--safe-b));
+  }
+
+  .deck-head {
+    gap: 10px;
+    flex-wrap: nowrap;
+  }
+
+  .deck-head h2 {
+    display: none;
+  }
+
+  .deck-counter strong {
+    font-size: 22px;
+  }
+
+  .deck-counter {
+    padding: 2px 10px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .deck-curve {
+    height: 30px;
+  }
+
+  .deck-bar {
+    width: 20px;
+  }
+
+  .deck-bar small {
+    font-size: 9px;
+  }
+
+  .deck-school {
+    font-size: 16px;
+  }
+
+  .deck-actions {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .deck-actions .btn {
+    min-height: 34px;
+    padding: 0.2em 0.7em;
+    font-size: 0.78rem;
+  }
+
+  .deck-body {
+    grid-template-columns: minmax(0, 1fr) clamp(220px, 32vw, 300px);
+    gap: 8px;
+  }
+
+  .deck-collection,
+  .deck-list {
+    padding: 8px;
+    gap: 4px;
+  }
+
+  .deck-grid {
+    --tile: 92px;
+    gap: 14px 8px;
+  }
+
+  .deck-hint {
+    display: none;
+  }
+
+  .deck-filter {
+    min-height: 28px;
+    padding: 0 9px;
+    font-size: 13px;
+  }
+
+  .deck-row {
+    grid-template-columns: 26px minmax(0, 1fr) auto 28px 28px;
+  }
+
+  .deck-row-cost {
+    width: 22px;
+    height: 22px;
+    font-size: 15px;
+  }
+
+  .deck-row-name {
+    font-size: 14px;
+    padding: 2px 0;
+  }
+
+  .deck-row-btn {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+/* A narrow phone on its side: the cost curve gives its room to the buttons. */
+@media (max-height: 520px) and (max-width: 900px) {
+  .deck-curve {
+    display: none;
+  }
+
+  .deck-head {
+    gap: 8px;
+  }
+
+  .deck-actions .btn {
+    padding: 0.2em 0.55em;
+    letter-spacing: 0;
+  }
+}
+
+@media (max-height: 520px) and (max-width: 700px) {
+  .deck-counter span {
+    display: none;
+  }
+}

@@ -1,6 +1,7 @@
-import { CARDS, DEFAULT_RULES, getCard, isCardId, isHeroId } from '@cardcraft-castles/engine';
+import { CARDS, DECK_RULES, DEFAULT_RULES, cardPower, completeDeck, deckProblems, fitDeck, getCard, isCardId, isHeroId } from '@cardcraft-castles/engine';
 import type { BattleEventId, CardId, HeroId, Rules, SeatOptions } from '@cardcraft-castles/engine';
 import {
+  DIVINE_CARDS,
   FINAL_RIVALS,
   RIVAL_KINGDOMS,
   STARTING_CARDS,
@@ -34,6 +35,12 @@ export interface CampaignSave {
   unlocked: CardId[];
   /** Copies taken by a territory after a defeat there (one entry per copy), won back by conquering it. */
   held: Record<string, CardId[]>;
+  /**
+   * The deck the player built, copies included. Absent until they change it:
+   * the game then builds one for them (`defaultDeck`). It may name copies the
+   * player has since lost; `playerDeck` is what actually goes into battle.
+   */
+  deck?: CardId[];
   /** Heroes the player can lead into battle: the Architect and every hero defeated in their castle. */
   allies: HeroId[];
   /** Hero picked for the last battle (preselected next time). */
@@ -87,8 +94,11 @@ export const RENAMED: { territories: Record<string, string>; cards: Record<strin
   heroes: {},
 };
 
-/** Minimum deck size a defeat can leave the player with. */
-export const MIN_DECK = 48;
+/** A defeat never leaves the player with fewer cards than a deck needs. */
+export const MIN_DECK = DECK_RULES.minCards;
+
+/** Size of the deck the game builds for a player who has not built their own: three copies of each starting card. */
+export const DEFAULT_DECK_SIZE = 54;
 
 export function newCampaign(difficulty: CampaignDifficulty = 'normal', now = Date.now()): CampaignSave {
   return {
@@ -170,6 +180,9 @@ export function parseCampaign(raw: unknown): CampaignSave | null {
     }
   }
 
+  // Cards of the deck this version does not know are simply left out: the deck is refilled when it is used.
+  const deck = sortIds(strings(s.deck), RENAMED.cards, isCardId).ok;
+
   const rename = (id: unknown, map: Record<string, string>): string => (typeof id === 'string' ? (map[id] ?? id) : '');
   const hero = rename(s.hero, RENAMED.heroes);
   const p = s.pending as Record<string, unknown> | null | undefined;
@@ -187,6 +200,7 @@ export function parseCampaign(raw: unknown): CampaignSave | null {
     conquered: conquered.ok,
     unlocked: unlocked.ok,
     held,
+    ...(deck.length ? { deck } : {}),
     allies: allies.ok,
     hero: allies.ok.includes(hero as HeroId) ? (hero as HeroId) : STARTING_HERO,
     seen: unique(strings(s.seen)),
@@ -291,8 +305,35 @@ function expand(counts: Map<CardId, number>): CardId[] {
   return deck;
 }
 
+/** The deck the game builds from the collection: its strongest cards, three copies at most of each. */
+export function defaultDeck(save: CampaignSave): CardId[] {
+  return completeDeck(collection(save), [], { size: DEFAULT_DECK_SIZE });
+}
+
+/** The deck the player takes into battle: the one they built, made to fit what they still have, or the default one. */
 export function playerDeck(save: CampaignSave): CardId[] {
-  return expand(collection(save));
+  return save.deck ? fitDeck(collection(save), save.deck) : defaultDeck(save);
+}
+
+/** Why `deck` cannot be the player's deck: the rules it breaks and the copies they do not have. Empty when it can. */
+export function deckIssues(save: CampaignSave, deck: readonly CardId[]): { problems: ReturnType<typeof deckProblems>; missing: CardId[] } {
+  const owned = collection(save);
+  const counts = new Map<CardId, number>();
+  for (const id of deck) counts.set(id, (counts.get(id) ?? 0) + 1);
+  const missing = [...counts].filter(([id, n]) => n > (owned.get(id) ?? 0)).map(([id]) => id);
+  return { problems: deckProblems(deck), missing };
+}
+
+/** Saves the deck the player built. Throws when it is not a legal deck made of their own cards. */
+export function setDeck(save: CampaignSave, deck: readonly CardId[]): CampaignSave {
+  const { problems, missing } = deckIssues(save, deck);
+  if (problems.length || missing.length) throw new Error('Not a legal deck of the player\'s own cards');
+  return { ...save, deck: expand(new Map([...new Set(deck)].map((id) => [id, deck.filter((c) => c === id).length]))) };
+}
+
+/** Whether the player can build their deck yet: once they have won their first reward cards. */
+export function deckBuilderOpen(save: CampaignSave): boolean {
+  return save.unlocked.some((id) => !STARTING_CARDS.includes(id));
 }
 
 /** Rewards of a kingdom's territories up to `territory` (A and B: theirs; C and D: also A and B's; the castle: all). */
@@ -309,21 +350,63 @@ function kingdomCardsFor(territory: Territory): CardId[] {
   return pick.flatMap((t) => t.rewards);
 }
 
-/**
- * The defender's deck: whatever the player has unlocked (so the rival is never
- * behind) plus the cards of its own kingdom up to this point, with one extra
- * copy of each common and rare so the kingdom's style shows from the first battle.
- */
-export function rivalDeck(save: CampaignSave, territoryId: string): CardId[] | undefined {
-  const territory = getTerritory(territoryId);
-  if (territory.kind === 'final') return undefined;
-  const counts = new Map<CardId, number>();
-  for (const cardId of new Set([...STARTING_CARDS, ...save.unlocked])) counts.set(cardId, copiesOf(cardId));
-  for (const cardId of kingdomCardsFor(territory)) {
-    const rarity = getCard(cardId).rarity;
-    counts.set(cardId, copiesOf(cardId) + (rarity === 'comun' || rarity === 'rara' ? 1 : 0));
+/** Size of the decks the two heroes of the final battle build. */
+export const FINAL_DECK_SIZE = 60;
+
+/** How much of a defender's deck is its own kingdom's cards, at most. */
+export const RIVAL_OWN_SHARE = 1 / 3;
+
+/** Of the cards a defender drops from the player's deck to fit its own, the share that is the weakest ones. Tuned with `pnpm sim`. */
+export const RIVAL_CULL = 0.5;
+
+/** Deals `total` copies among `cards` one at a time, in order, never more of a card than `limit` allows. */
+function dealEvenly(cards: readonly CardId[], limit: (id: CardId) => number, total: number): Map<CardId, number> {
+  const out = new Map<CardId, number>();
+  let left = total;
+  for (let round = 1; left > 0; round++) {
+    const open = cards.filter((id) => limit(id) >= round);
+    if (!open.length) break;
+    for (const id of open) {
+      if (left === 0) break;
+      out.set(id, round);
+      left -= 1;
+    }
   }
-  return expand(counts);
+  return out;
+}
+
+/**
+ * The defender's deck, built by the same rules as the player's and of the
+ * same size. A third of it, at most, is the cards of its own kingdom up to
+ * this point (commons and rares may go one copy over the usual, so the
+ * kingdom's style shows from the first battle); the rest is the player's own
+ * deck, thinned evenly to make room. The rival is never behind and never
+ * ahead. In the final battle the two heroes pick the best of every card.
+ */
+export function rivalDeck(save: CampaignSave, territoryId: string): CardId[] {
+  const territory = getTerritory(territoryId);
+  if (territory.kind === 'final') {
+    return completeDeck(new Map(CARDS.map((c) => [c.id, copiesOf(c.id)])), [], { size: FINAL_DECK_SIZE });
+  }
+  const mine = playerDeck(save);
+  // The kingdom's strongest cards first, so they are the ones that make it into the third.
+  const kingdom = [...new Set(kingdomCardsFor(territory))].sort((x, y) => cardPower(y) - cardPower(x));
+  const most = (id: CardId): number => {
+    const rarity = getCard(id).rarity;
+    return copiesOf(id) + (rarity === 'comun' || rarity === 'rara' ? 1 : 0);
+  };
+  const own = dealEvenly(kingdom, most, Math.floor(mine.length * RIVAL_OWN_SHARE));
+  const ownTotal = [...own.values()].reduce((a, b) => a + b, 0);
+  // The player's deck without the kingdom's cards (they are counted above) makes room for them: part of
+  // what goes is its weakest cards, as a player would do, and the rest goes one copy per card at a time.
+  const rest = mine.filter((id) => !own.has(id)).sort((a, b) => cardPower(a) - cardPower(b));
+  const room = Math.max(0, mine.length - ownTotal);
+  const weakest = Math.min(rest.length, Math.round(Math.max(0, rest.length - room) * RIVAL_CULL));
+  const counts = new Map<CardId, number>();
+  for (const id of rest.slice(weakest)) counts.set(id, (counts.get(id) ?? 0) + 1);
+  const order = CARDS.map((c) => c.id).filter((id) => counts.has(id));
+  const kept = dealEvenly(order, (id) => counts.get(id)!, room);
+  return expand(new Map([...kept, ...own]));
 }
 
 // ---------------------------------------------------------------------------
@@ -365,11 +448,19 @@ export interface BattleSetup {
   captain: boolean;
 }
 
-export function battleSetup(save: CampaignSave, territoryId: string, hero: HeroId): BattleSetup {
+/**
+ * `divine`: the Divine cards the player owns (kept outside the campaign, since
+ * they outlast it); they join the player's deck like in any other game.
+ */
+export function battleSetup(save: CampaignSave, territoryId: string, hero: HeroId, divine: readonly CardId[] = []): BattleSetup {
   const territory = getTerritory(territoryId);
   if (!save.allies.includes(hero)) throw new Error(`"${hero}" has not joined the campaign yet`);
   const terrain = territory.terrain ? getTerrain(territory.terrain) : null;
-  const player: SeatOptions = { deck: playerDeck(save), ...(ultimateAwake(save) ? {} : { ultimateLocked: true }) };
+  const player: SeatOptions = {
+    deck: playerDeck(save),
+    ...(divine.length ? { exclusiveCards: divine.slice() } : {}),
+    ...(ultimateAwake(save) ? {} : { ultimateLocked: true }),
+  };
   const base = {
     territory: territoryId,
     rules: { ...terrain?.rules },
@@ -377,7 +468,8 @@ export function battleSetup(save: CampaignSave, territoryId: string, hero: HeroI
     tier: rivalTier(save, territoryId),
   };
   if (territory.kind === 'final') {
-    return { ...base, heroes: [hero, ...FINAL_RIVALS], seats: [player, {}, {}], captain: false };
+    const deck = rivalDeck(save, territoryId);
+    return { ...base, heroes: [hero, ...FINAL_RIVALS], seats: [player, { deck }, { deck }], captain: false };
   }
   if (!territory.kingdom || territory.kind === 'home') throw new Error(`"${territoryId}" cannot be attacked`);
   const defender = getKingdom(territory.kingdom).hero;
@@ -386,7 +478,7 @@ export function battleSetup(save: CampaignSave, territoryId: string, hero: HeroI
   return {
     ...base,
     heroes: [hero, defender],
-    seats: [player, { ...(deck ? { deck } : {}), ...(captain ? { noPassive: true, ultimateLocked: true } : {}) }],
+    seats: [player, { deck, ...(captain ? { noPassive: true, ultimateLocked: true } : {}) }],
     captain,
   };
 }
@@ -412,6 +504,8 @@ export interface BattleOutcome {
   lost: CardId | null;
   /** The Crown fell: the campaign is over. */
   finished: boolean;
+  /** The Divine card of the hero who took the Crown (the player keeps it whether or not they had it). */
+  divine: CardId | null;
 }
 
 /**
@@ -431,7 +525,7 @@ export function settleBattle(
   if (!pending || pending.id !== battleId) return null;
   const territory = getTerritory(pending.territory);
   const next: CampaignSave = { ...save, pending: null, held: { ...save.held } };
-  const outcome: BattleOutcome = { won, territory: territory.id, rewards: [], recovered: [], ally: null, awakened: false, lost: null, finished: false };
+  const outcome: BattleOutcome = { won, territory: territory.id, rewards: [], recovered: [], ally: null, awakened: false, lost: null, finished: false, divine: null };
 
   if (won) {
     const wasAwake = ultimateAwake(save);
@@ -453,6 +547,7 @@ export function settleBattle(
     if (territory.kind === 'final') {
       next.finished = true;
       outcome.finished = true;
+      outcome.divine = DIVINE_CARDS[pending.hero];
     }
     return { save: next, outcome };
   }

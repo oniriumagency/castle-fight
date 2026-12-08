@@ -11,7 +11,7 @@
 
 export type * from './types';
 
-export { createGame, type GameOptions, type SeatOptions } from './setup';
+export { EXCLUSIVE_CARD_DEPTH, createGame, type GameOptions, type SeatOptions } from './setup';
 export {
   applyAction,
   legalActions,
@@ -92,3 +92,4 @@ export {
 } from './simulator';
 
 export { hashSeed, nextRandom, randomInt, randomPick, shuffle, type RngHolder } from './rng';
+export { DECK_RULES, cardPower, completeDeck, deckProblems, fitDeck, isLegalDeck, maxCopiesOf, type CompleteOptions, type DeckProblem, type DeckRules } from './deck';

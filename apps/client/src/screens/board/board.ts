@@ -1723,7 +1723,8 @@ class BoardScreen implements Screen {
     if (gen !== this.animGen || this.playedCard !== card) return;
     const landed = card.getBoundingClientRect();
     this.playBurst(cardId, combo);
-    if (getCard(cardId).rarity === 'legendaria') this.showLegendaryCall(landed);
+    const rarity = getCard(cardId).rarity;
+    if (rarity === 'legendaria' || rarity === 'divina') this.showLegendaryCall(landed, rarity === 'divina');
     await fx.cardLanded(cardId, { x: landed.left + landed.width / 2, y: landed.top + landed.height / 2 }, combo, this.fxContext());
     await wait(combo ? 520 : 380);
   }
@@ -1789,12 +1790,13 @@ class BoardScreen implements Screen {
   }
 
   /** "¡Legendaria!" bursting out over a legendary card as it lands. */
-  private showLegendaryCall(at: DOMRect): void {
+  private showLegendaryCall(at: DOMRect, divine = false): void {
+    const text = t(divine ? 'divineCall' : 'legendaryCall');
     const call = h(
       'div.legend-call',
-      { 'aria-hidden': 'true', style: `left:${at.left + at.width / 2}px;top:${at.top + Math.min(at.height * 0.22, 90)}px` },
+      { class: divine ? 'divine' : '', 'aria-hidden': 'true', style: `left:${at.left + at.width / 2}px;top:${at.top + Math.min(at.height * 0.22, 90)}px` },
       h('div.legend-call-rays'),
-      h('strong', { 'data-text': t('legendaryCall') }, t('legendaryCall')),
+      h('strong', { 'data-text': text }, text),
     );
     this.floaters.appendChild(call);
     setTimeout(() => call.remove(), 2200);
@@ -2760,8 +2762,13 @@ class BoardScreen implements Screen {
     const campaign = (this.session as { campaign?: unknown }).campaign;
     void import('../flow').then(({ flow }) => {
       if (campaign) flow.campaign((this.session as { campaignOutcome?: BattleOutcome | null }).campaignOutcome ?? null, retry);
-      else if (this.session.kind === 'online') flow.lobby();
-      else flow.menu();
+      else if (this.session.kind === 'online') {
+        const room = (this.session as { room?: { id: string; ranked?: unknown } | null }).room;
+        if (room?.ranked) {
+          void import('../online').then((m) => m.forgetTicket(room.id));
+          flow.lobby('ranked');
+        } else flow.lobby();
+      } else flow.menu();
     });
   }
 }

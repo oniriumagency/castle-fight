@@ -1,4 +1,4 @@
-import { getHero, type HeroId, type PlayerId, type PlayerView } from '@cardcraft-castles/engine';
+import { getHero, type CardId, type HeroId, type PlayerId, type PlayerView } from '@cardcraft-castles/engine';
 import { callAttention } from '../../app/attention';
 import { logEvent } from '../../app/eventLog';
 import { h, html } from '../../app/dom';
@@ -11,11 +11,13 @@ import type { MatchStats } from '../../game/stats';
 import { faceImg, iconSvg } from '../../ui/assets';
 import { heroCss } from '../../ui/theme';
 import { heroSelectScreen, type HeroSelectMode } from '../heroSelect';
-import { getTerritory, type BattleOutcome } from '@cardcraft-castles/campaign';
+import { DIVINE_CARDS, getTerritory, type BattleOutcome } from '@cardcraft-castles/campaign';
 import type { LocalSession } from '../../game/localSession';
 import { cardFace } from '../../ui/card';
 import { attachCardZoom } from '../../ui/cardZoom';
 import { withFireworks } from '../../ui/avatarFireworks';
+import type { RoomInfo } from '@cardcraft-castles/protocol';
+import { tierBadge } from '../ranked';
 
 export interface ResultsOptions {
   host: HTMLElement;
@@ -66,12 +68,30 @@ function keepRecord(o: ResultsOptions, opponent: PlayerId, outcome: 'victory' | 
   );
 }
 
+/** Cards dealt face down after a campaign battle: the territory's rewards, then the Divine card for taking the Crown. */
+const claimable = (outcome: BattleOutcome): CardId[] => [...outcome.rewards, ...(outcome.divine ? [outcome.divine] : [])];
+
+const heroOfDivine = (cardId: CardId): HeroId => (Object.keys(DIVINE_CARDS) as HeroId[]).find((hero) => DIVINE_CARDS[hero] === cardId)!;
+
 /**
  * Campaign: what the battle won or cost (cards, an ally, the ultimate waking up).
  * New cards come face down to be claimed one by one; `onClaimed` runs when all are turned.
  */
 function campaignSummary(outcome: BattleOutcome, onClaimed: () => void): HTMLElement {
-  const name = L(getTerritory(outcome.territory).name);
+  const territory = getTerritory(outcome.territory);
+  const name = L(territory.name);
+  // "¡La Corona es tuya!", "¡Los Molinos de Cobre son tuyos!": the words agree with the place.
+  const { feminine = false, plural = false } = territory.grammar ?? {};
+  const agree = {
+    name,
+    es: plural ? 'son' : 'es',
+    tuyo: `tuy${feminine ? 'a' : 'o'}${plural ? 's' : ''}`,
+    queda: plural ? 'quedan' : 'queda',
+    lo: `${feminine ? 'la' : 'lo'}${plural ? 's' : ''}`,
+    is: plural ? 'are' : 'is',
+    keeps: plural ? 'keep' : 'keeps',
+    it: plural ? 'them' : 'it',
+  };
   const cards = (ids: readonly string[], small = false): HTMLElement =>
     h(
       'div.campaign-cards',
@@ -85,12 +105,13 @@ function campaignSummary(outcome: BattleOutcome, onClaimed: () => void): HTMLEle
   return h(
     'div.campaign-summary',
     null,
-    outcome.won ? h('h2', null, t('campaignConqueredTitle', { name })) : null,
+    outcome.won ? h('h2', null, t('campaignConqueredTitle', agree)) : null,
     outcome.ally ? h('p.campaign-ally', null, t('campaignRewardHero', { hero: L(getHero(outcome.ally).name) })) : null,
     outcome.awakened ? h('p.campaign-awake', null, t('campaignUltimateAwake')) : null,
-    outcome.rewards.length ? rewardReveal(outcome.rewards, onClaimed).el : null,
+    outcome.divine ? h('p.campaign-divine', null, t('campaignDivine', { hero: L(getHero(heroOfDivine(outcome.divine)).name) })) : null,
+    claimable(outcome).length ? rewardReveal(claimable(outcome), onClaimed).el : null,
     outcome.recovered.length ? [h('h3', null, t('campaignRecovered')), cards(outcome.recovered, true)] : null,
-    outcome.lost ? [h('p.campaign-lost', null, t('campaignLost', { name })), cards([outcome.lost])] : null,
+    outcome.lost ? [h('p.campaign-lost', null, t('campaignLost', agree)), cards([outcome.lost])] : null,
   );
 }
 
@@ -179,12 +200,45 @@ export function showResults(o: ResultsOptions): void {
     requestAnimationFrame(() => requestAnimationFrame(() => screen.el.classList.add('in')));
   });
 
+  // Ranked: no rematch (every game comes from the queue), and the rating change once the server has it.
+  const rankedRoom = (): RoomInfo['ranked'] | undefined => (o.session as { room?: RoomInfo | null }).room?.ranked;
+  const ranked = !watching && !!rankedRoom();
+  const rankedLine = ranked ? h('div.results-ranked') : null;
+  const renderRanked = (): boolean => {
+    const info = rankedRoom();
+    if (!rankedLine || !info) return true;
+    if (!info.rated) {
+      rankedLine.replaceChildren(h('span', null, t('rankedUnratedHint')));
+      return true;
+    }
+    const mine = info.result?.[o.view.viewer] ?? null;
+    if (!mine) {
+      rankedLine.replaceChildren(h('span.spinner'), h('span', null, t('rankedPending')));
+      return false;
+    }
+    rankedLine.className = `results-ranked ${mine.delta >= 0 ? 'up' : 'down'}`;
+    rankedLine.replaceChildren(
+      tierBadge(mine.after),
+      h('span', null, t('rankedResult', { before: mine.before, after: mine.after })),
+      h('strong', null, mine.delta > 0 ? `+${mine.delta}` : mine.delta < 0 ? `−${-mine.delta}` : '±0'),
+    );
+    return true;
+  };
+  if (rankedLine && !renderRanked()) {
+    const timer = setInterval(() => {
+      if (renderRanked() || !wrap.isConnected) {
+        clearInterval(timer);
+        if (wrap.isConnected) fit();
+      }
+    }, 400);
+  }
+
   const hideBtn = h('button.btn.ghost', { type: 'button' }, t('viewBoard'));
   const backBtn = h(
     'button.btn.big',
     {
       // Campaign rewards still face down: no way back to the map until they are claimed.
-      class: `${campaign && !(campaignOutcome && !campaignOutcome.won && o.onRetry) ? 'primary' : ''}${campaignOutcome?.rewards.length ? ' unclaimed' : ''}`,
+      class: `${campaign && !(campaignOutcome && !campaignOutcome.won && o.onRetry) ? 'primary' : ''}${campaignOutcome && claimable(campaignOutcome).length ? ' unclaimed' : ''}`,
       type: 'button',
       onclick: () => (audio.play('uiBack'), o.onExit()),
     },
@@ -209,6 +263,7 @@ export function showResults(o: ResultsOptions): void {
         ),
       ),
     ),
+    rankedLine,
     headToHead,
     campaignOutcome
       ? campaignSummary(campaignOutcome, () => {
@@ -235,7 +290,7 @@ export function showResults(o: ResultsOptions): void {
     h(
       'div.results-actions',
       null,
-      watching || campaign ? null : rematchBtn,
+      watching || campaign || ranked ? null : rematchBtn,
       campaignOutcome && !campaignOutcome.won && o.onRetry
         ? h('button.btn.big.primary', { type: 'button', onclick: () => (audio.play('uiClick'), o.onRetry!()) }, t('campaignRetry'))
         : null,
@@ -292,7 +347,7 @@ export function showResults(o: ResultsOptions): void {
   );
 
   // Online: when the opponent asks for a rematch, say so loud and clear (even with the board in view or the tab in the background).
-  if (o.session.kind === 'online' && !watching) {
+  if (o.session.kind === 'online' && !watching && !ranked) {
     let announced = false;
     const timer = setInterval(() => {
       if (!wrap.isConnected) return clearInterval(timer);
