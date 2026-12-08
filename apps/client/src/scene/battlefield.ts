@@ -283,6 +283,7 @@ const UNIT_SHEETS = {
   'ballestero-disparo': { frames: 33, cols: 21 },
   'balista-disparo': { frames: 48, cols: 17 },
   'emboscada-tajo': { frames: 72, cols: 22 },
+  'trabuquete-disparo': { frames: 77, cols: 16 },
 } as const;
 export type UnitSheetName = keyof typeof UNIT_SHEETS;
 
@@ -1945,11 +1946,11 @@ export class Battlefield {
    * Flies a missile on an arc from `from` to `to` (`lift` px above the
    * straight line at mid-flight), turned along its path. Resolves on landing.
    */
-  missile(from: { x: number; y: number }, to: { x: number; y: number }, kind: 'arrow' | 'bolt' | 'javelin' | 'spear' | 'stone', ms: number, lift: number): Promise<void> {
+  missile(from: { x: number; y: number }, to: { x: number; y: number }, kind: 'arrow' | 'bolt' | 'javelin' | 'spear' | 'stone', ms: number, lift: number, scale = 1): Promise<void> {
     const texture = kind === 'stone' ? this.catapultKit?.stone ?? this.textures.rubble : this.missileTexture(kind);
     const sprite = new Sprite(texture);
     sprite.anchor.set(kind === 'stone' ? 0.5 : 0.85, 0.5);
-    const size = (kind === 'stone' ? 30 : kind === 'spear' ? 86 : kind === 'javelin' ? 58 : kind === 'bolt' ? 40 : 44) * this.troopScale();
+    const size = (kind === 'stone' ? 30 : kind === 'spear' ? 86 : kind === 'javelin' ? 58 : kind === 'bolt' ? 40 : 44) * this.troopScale() * scale;
     const k = size / Math.max(1, texture.width);
     sprite.scale.set(k);
     this.fxLayer.addChild(sprite);
