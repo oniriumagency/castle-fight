@@ -18,8 +18,8 @@ export interface StackedMeta {
   base: number;
   shaftLeft: number;
   shaftWidth: number;
-  /** Highest point (flagpole tip or spire), in source px from the crown's top-left. */
-  apex: { x: number; y: number };
+  /** Highest point (flagpole tip or spire), in source px from the crown's top-left; `w`: a painted pole's thickness (0: none). */
+  apex: { x: number; y: number; w?: number };
   /**
    * Height (source px) of the skirts: the painting just under the crown and just
    * over the base, laid over the ends of the shaft and fading into it so the cuts
@@ -71,12 +71,15 @@ export interface OwnFlag {
   /** The mast's axis across its image, and how far below its tip the cloth's top is (image px). */
   poleAxis: number;
   clothTop: number;
+  /** The mast's own thickness (image px). */
+  shaft: number;
 }
 interface OwnFlagMeta {
   cloth: [number, number];
   pole: [number, number];
   poleAxis: number;
   clothTop: number;
+  shaft?: number;
 }
 
 /** Heroes with no plants of their own borrow these for their walls. */
@@ -191,7 +194,7 @@ export function paintedCastle(hero: string | null): Promise<PaintedCastle | null
       const [cloth, pole] = entry.flag
         ? await Promise.all([texture(`castles/${hero}/flag-cloth.webp`), texture(`castles/${hero}/flag-pole.webp`)])
         : [null, null];
-      const ownFlag = cloth && pole && entry.flag ? { cloth, pole, poleAxis: entry.flag.poleAxis, clothTop: entry.flag.clothTop } : null;
+      const ownFlag = cloth && pole && entry.flag ? { cloth, pole, poleAxis: entry.flag.poleAxis, clothTop: entry.flag.clothTop, shaft: entry.flag.shaft ?? 0 } : null;
       return keep ? { keep, towers: [tower1 ?? tower, tower2 ?? tower], wall, ruins, ornaments, flag, ownFlag } : null;
     });
     sets.set(hero, set);
@@ -278,6 +281,8 @@ export interface StackFit {
   /** Apex offset from the body top (negative: above) and from the centre. */
   apexY: number;
   apexX: number;
+  /** Thickness of the flagpole painted at the apex (scene px; 0 when there is none). */
+  poleW: number;
 }
 
 /**
@@ -430,7 +435,7 @@ export class Stack {
     }
 
     const apexX = (left + m.apex.x * k) * (mirror ? -1 : 1);
-    return { crown: crownH, apexY: -(m.crown - m.apex.y) * k, apexX };
+    return { crown: crownH, apexY: -(m.crown - m.apex.y) * k, apexX, poleW: (m.apex.w ?? 0) * k };
   }
 
   /**
