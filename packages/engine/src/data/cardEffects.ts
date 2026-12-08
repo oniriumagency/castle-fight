@@ -133,6 +133,7 @@ export const CARD_EFFECTS: Record<CardId, EffectOp[]> = {
   transmutacion: [
     { op: 'gainResource', resource: 'piedra', amount: 3 },
     { op: 'gainResource', resource: 'acero', amount: 3 },
+    { op: 'extraPlay' },
   ],
   'ojo-del-augur': [{ op: 'redrawHand' }, { op: 'extraPlay' }],
   'brote-de-cristal': [{ op: 'keep', amount: 10 }],
