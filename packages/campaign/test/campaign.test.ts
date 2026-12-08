@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARDS, applyAction, createGame } from '@cardcraft-castles/engine';
+import { CARDS, DECK_RULES, applyAction, createGame, isLegalDeck } from '@cardcraft-castles/engine';
 import { chooseAction, profileForTier } from '@cardcraft-castles/ai';
 import {
   BORDERS,
@@ -19,6 +19,11 @@ import {
   isFutureCampaign,
   CAMPAIGN_VERSION,
   playerDeck,
+  collection,
+  defaultDeck,
+  deckBuilderOpen,
+  deckIssues,
+  setDeck,
   rivalDeck,
   rivalTier,
   settleBattle,
@@ -28,6 +33,9 @@ import {
   visibleTerritories,
   type CampaignSave,
 } from '../src/index';
+
+/** How many cards the player has, copies included. */
+const owned = (save: CampaignSave): number => [...collection(save).values()].reduce((a, b) => a + b, 0);
 
 /** Win `territory` straight away. */
 function win(save: CampaignSave, territory: string, hero = save.hero): CampaignSave {
@@ -66,7 +74,10 @@ describe('progress', () => {
   it('starts with the Architect, 18 cards, no ultimate, and two borders to attack', () => {
     const save = newCampaign();
     expect(save.allies).toEqual(['arquitecta']);
-    expect(playerDeck(save).length).toBe(72);
+    expect(owned(save)).toBe(72);
+    // The deck the game builds: three copies of each of the 18 cards.
+    expect(playerDeck(save).length).toBe(54);
+    expect(new Set(playerDeck(save)).size).toBe(18);
     expect(ultimateAwake(save)).toBe(false);
     expect(attackable(save).sort()).toEqual(['alambiques-a', 'bastion-a']);
   });
@@ -113,12 +124,12 @@ describe('progress', () => {
   it('a defeat leaves a copy with the territory until it is conquered', () => {
     let save = startBattle(newCampaign(), 'bastion-a', 'arquitecta', 'l1');
     const lost = settleBattle(save, 'l1', false, () => 0)!;
-    expect(lost.outcome.lost).toBe(playerDeck(save)[0]);
-    expect(playerDeck(lost.save).length).toBe(71);
+    expect(lost.outcome.lost).toBe(CARDS.find((c) => STARTING_CARDS.includes(c.id))!.id);
+    expect(owned(lost.save)).toBe(71);
     save = startBattle(lost.save, 'bastion-a', 'arquitecta', 'w1');
     const won = settleBattle(save, 'w1', true)!;
     expect(won.outcome.recovered).toEqual([lost.outcome.lost]);
-    expect(playerDeck(won.save).length).toBe(72 + 4 + 4);
+    expect(owned(won.save)).toBe(72 + 4 + 4);
   });
 
   it('never takes the deck below the minimum', () => {
@@ -127,7 +138,9 @@ describe('progress', () => {
       save = startBattle(save, 'bastion-a', 'arquitecta', `l${i}`);
       save = settleBattle(save, `l${i}`, false)!.save;
     }
-    expect(playerDeck(save).length).toBe(MIN_DECK);
+    expect(owned(save)).toBe(MIN_DECK);
+    expect(MIN_DECK).toBe(DECK_RULES.minCards);
+    expect(isLegalDeck(playerDeck(save))).toBe(true);
   });
 
   it('the Crown opens after the five castles and ends the campaign', () => {
@@ -199,6 +212,56 @@ describe('progress', () => {
   });
 });
 
+describe('the player’s deck', () => {
+  it('can be built once the first reward cards are won', () => {
+    const save = newCampaign();
+    expect(deckBuilderOpen(save)).toBe(false);
+    expect(deckBuilderOpen(win(save, 'bastion-a'))).toBe(true);
+  });
+
+  it('keeps the deck the player built and takes it into battle', () => {
+    const save = win(newCampaign(), 'bastion-a');
+    const built = [...defaultDeck(newCampaign()).slice(0, 38), 'puntales', 'puntales', 'reparaciones-de-urgencia'] as const;
+    const next = setDeck(save, built);
+    expect(playerDeck(next).slice().sort()).toEqual([...built].sort());
+    expect(battleSetup(next, 'bastion-c', 'arquitecta').seats[0]!.deck).toEqual(playerDeck(next));
+    expect(parseCampaign(JSON.parse(JSON.stringify(next)))!.deck).toEqual(next.deck);
+  });
+
+  it('refuses decks that break the rules or use cards the player does not have', () => {
+    const save = newCampaign();
+    const deck = defaultDeck(save);
+    expect(() => setDeck(save, deck.slice(0, 39))).toThrow();
+    expect(deckIssues(save, deck.slice(0, 39)).problems[0]!.code).toBe('tooFewCards');
+    expect(() => setDeck(save, [...deck.slice(1), 'ciudadela-eterna'])).toThrow();
+    expect(deckIssues(save, [...deck.slice(1), 'ciudadela-eterna']).missing).toEqual(['ciudadela-eterna']);
+    // Five copies are legal, but the player starts with four of each.
+    const five = [...deck.filter((c) => c !== 'escaramuza'), ...Array.from({ length: 5 }, () => 'escaramuza' as const)];
+    expect(deckIssues(save, five)).toEqual({ problems: [], missing: ['escaramuza'] });
+  });
+
+  it('a built deck that lost a copy in a defeat is filled back up to a legal deck', () => {
+    let save = newCampaign();
+    save = setDeck(save, defaultDeck(save).slice(0, 40));
+    const first = playerDeck(save)[0]!;
+    // Lose every copy of the first card of the deck.
+    for (let i = 0; i < 4; i++) save = { ...save, held: { ...save.held, [`x${i}`]: [first] } };
+    const deck = playerDeck(save);
+    expect(deck).not.toContain(first);
+    expect(deck.length).toBe(40);
+    expect(isLegalDeck(deck)).toBe(true);
+  });
+
+  it('an old save without a deck gets one built from its cards', () => {
+    const old = JSON.parse(JSON.stringify(RIVAL_KINGDOMS.slice(0, 2).flatMap((k) => ['a', 'c', 'b', 'd', 'castillo'].map((x) => `${k}-${x}`)).reduce((acc, id) => win(acc, id), newCampaign())));
+    delete old.deck;
+    const save = parseCampaign(old)!;
+    expect(save.deck).toBeUndefined();
+    expect(playerDeck(save).length).toBe(54);
+    expect(isLegalDeck(playerDeck(save))).toBe(true);
+  });
+});
+
 describe('battles', () => {
   it('captains play without passive or ultimate and with their kingdom’s cards', () => {
     const save = newCampaign();
@@ -211,7 +274,23 @@ describe('battles', () => {
     const castle = battleSetup(['bastion-a', 'bastion-c', 'bastion-b', 'bastion-d'].reduce((acc, id) => win(acc, id), save), 'bastion-castillo', 'arquitecta');
     expect(castle.seats[1]!.noPassive).toBeUndefined();
     expect(castle.seats[1]!.deck).toContain('ciudadela-eterna');
-    expect(rivalDeck(save, 'corona')).toBeUndefined();
+    expect(isLegalDeck(rivalDeck(save, 'corona'))).toBe(true);
+  });
+
+  it('every defender brings a legal deck of the size of the player’s, a third of it from its kingdom at most', () => {
+    let save = newCampaign();
+    const path = RIVAL_KINGDOMS.flatMap((k) => ['a', 'c', 'b', 'd', 'castillo'].map((x) => `${k}-${x}`));
+    for (const id of path) {
+      const mine = playerDeck(save);
+      const deck = rivalDeck(save, id);
+      expect(isLegalDeck(deck), id).toBe(true);
+      expect(deck.length, id).toBe(mine.length);
+      const kingdom = new Set(TERRITORIES.filter((t) => t.kingdom === id.split('-')[0]).flatMap((t) => t.rewards));
+      const own = deck.filter((c) => kingdom.has(c) && !mine.includes(c)).length;
+      expect(own, id).toBeGreaterThan(0);
+      expect(own, id).toBeLessThanOrEqual(Math.floor(mine.length / 3));
+      save = win(save, id);
+    }
   });
 
   it('gets harder with every hero beaten and with the chosen difficulty', () => {
