@@ -355,6 +355,18 @@ function troopAttack(e: Damage, ctx: FxContext, at: Point): Promise<void> | null
       audio.sample('catapulta', { pan: src, gain: 0.7, delay: ms(380) });
       return play.launch.then((p) => field.missile(p, at, 'stone', ms(760), Math.min(320, Math.abs(at.x - p.x) * 0.45)));
     }
+    case 'emboscada': {
+      const fight = field.sapper(from, to, {
+        name: 'emboscada-tajo',
+        height: 118,
+        fps: 30,
+        hits: [12, 36],
+        ambush: true,
+        onHit: (i) => audio.sample(`emboscada-tajo-${i + 1}`, { pan: dst, gain: 0.8 }),
+      });
+      if (fight) audio.sample('emboscada-grito', { pan: dst, gain: 0.7 });
+      return fight;
+    }
     case 'balista-de-asedio': {
       const play = field.shooter(from, to, 'balista-disparo', { height: 124, fps: 24, releases: [24], tip: { x: 0.96, y: 0.18 } });
       if (!play) return null;

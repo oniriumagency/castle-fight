@@ -282,6 +282,7 @@ const UNIT_SHEETS = {
   'arquero-salva': { frames: 78, cols: 32 },
   'ballestero-disparo': { frames: 33, cols: 21 },
   'balista-disparo': { frames: 48, cols: 17 },
+  'emboscada-tajo': { frames: 72, cols: 22 },
 } as const;
 export type UnitSheetName = keyof typeof UNIT_SHEETS;
 
@@ -2028,20 +2029,29 @@ export class Battlefield {
    * Zapadores: a sapper climbs out of a hole at the foot of the rival's Wall
    * and strikes it twice with the pickaxe. Resolves at the second blow.
    */
-  sapper(from: PlayerId, to: PlayerId, o: { height: number; fps: number; onHit: (i: number) => void }): Promise<void> | null {
+  sapper(
+    from: PlayerId,
+    to: PlayerId,
+    o: { height: number; fps: number; onHit: (i: number) => void; name?: UnitSheetName; hits?: number[]; ambush?: boolean },
+  ): Promise<void> | null {
     o = { ...o, height: o.height * this.troopScale() };
-    const sheet = this.units['zapador-pico'];
+    const sheet = this.units[o.name ?? 'zapador-pico'];
     if (!sheet) return null;
     const dir = this.heading(from, to);
     const w = o.height * sheet.aspect;
-    const x = this.frontOf(to, from) - dir * w * 0.47;
+    const x = this.frontOf(to, from) - dir * w * (o.ambush ? 0.62 : 0.47);
     const y = this.feet(to);
     const actor = this.actor(sheet, from, o.height, dir);
     const frames = sheet.body.length;
     const ms = (frames / o.fps) * 1000;
-    const HITS = [9, 39];
-    this.burst(x, y - 6, { count: 8, texture: 'smoke', color: 0x8a7458, speed: 1.6, spread: Math.PI * 0.9, gravity: -0.01, size: o.height * 0.8, life: 900, alpha: 0.55 });
-    this.burst(x, y - 4, { count: 10, texture: 'rubble', color: [0x6e5a44, 0x8a7458], speed: 3, spread: 1.6, gravity: 0.3, size: 7, life: 900 });
+    const HITS = o.hits ?? [9, 39];
+    if (o.ambush) {
+      // Out of the brush: a burst of leaves and twigs.
+      this.burst(x, y - o.height * 0.3, { count: 22, texture: 'rubble', color: [0x4f7a32, 0x6b8f3a, 0x3d5e28, 0x8a9a48], speed: 3.4, spread: Math.PI, angle: -Math.PI / 2, gravity: 0.12, size: 9, life: 1100, wobble: 0.6 });
+    } else {
+      this.burst(x, y - 6, { count: 8, texture: 'smoke', color: 0x8a7458, speed: 1.6, spread: Math.PI * 0.9, gravity: -0.01, size: o.height * 0.8, life: 900, alpha: 0.55 });
+      this.burst(x, y - 4, { count: 10, texture: 'rubble', color: [0x6e5a44, 0x8a7458], speed: 3, spread: 1.6, gravity: 0.3, size: 7, life: 900 });
+    }
     return new Promise<void>((resolve) => {
       let hit = 0;
       void this.tweens
@@ -2049,7 +2059,8 @@ export class Battlefield {
           const f = Math.min(frames - 1, Math.floor(t * frames));
           if (hit < HITS.length && f >= HITS[hit]!) {
             o.onHit(hit);
-            const at = { x: x + dir * w * 0.42, y: y - 6 };
+            const at = o.ambush ? { x: this.frontOf(to, from), y: y - o.height * 0.45 } : { x: x + dir * w * 0.42, y: y - 6 };
+            if (o.ambush) this.slash(at.x, at.y, o.height * 0.9);
             this.burst(at.x, at.y, { count: 10, texture: 'rubble', color: this.stoneColors(to), speed: 3.4, spread: 1.6, angle: -Math.PI / 2 - dir * 0.5, gravity: 0.35, size: 8, life: 1000 });
             this.burst(at.x, at.y, { count: 6, texture: 'spark', color: [0xffe7b0, 0xffb060], speed: 4, gravity: 0.1, size: 14, life: 300 });
             if (++hit === HITS.length) resolve();
