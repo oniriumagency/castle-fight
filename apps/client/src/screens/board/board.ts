@@ -1351,15 +1351,23 @@ class BoardScreen implements Screen {
         const p = shown[e.player];
         const panel = this.panels[this.sideOf(e.player)];
         let gained = false;
-        for (const res of RESOURCES) {
-          const d = e.delta[res] ?? 0;
-          if (!d) continue;
-          gained ||= d > 0;
-          p.resources[res] = Math.max(0, p.resources[res] + d);
-          this.floatAt(panel.resourceRow(res), d > 0 ? `+${d}` : `−${-d}`, d > 0 ? 'build' : 'damage');
-        }
-        this.render();
-        audio.play(gained ? 'resource' : 'resourceLoss', 0.5, { pan: this.sideOf(e.player) === 0 ? -0.4 : 0.4 });
+        const apply = (): void => {
+          for (const res of RESOURCES) {
+            const d = e.delta[res] ?? 0;
+            if (!d) continue;
+            gained ||= d > 0;
+            p.resources[res] = Math.max(0, p.resources[res] + d);
+            this.floatAt(panel.resourceRow(res), d > 0 ? `+${d}` : `−${-d}`, d > 0 ? 'build' : 'damage');
+          }
+          this.render();
+          audio.play(gained ? 'resource' : 'resourceLoss', 0.5, { pan: this.sideOf(e.player) === 0 ? -0.4 : 0.4 });
+        };
+        // Some cards take resources with a look of their own (a whirlwind, a theft).
+        const taken = fx.resourcesTaken(e, ctx, () => {
+          if (!this.destroyed) apply();
+        });
+        if (taken) await taken;
+        else apply();
         await wait(260);
         break;
       }
@@ -1367,6 +1375,10 @@ class BoardScreen implements Screen {
         const p = shown[e.player];
         const panel = this.panels[this.sideOf(e.player)];
         let hired = false;
+        // Motín: the worker storms out of the castle before the number drops.
+        const lostRes = RESOURCES.find((res) => (e.delta[res] ?? 0) < 0);
+        const mutiny = lostRes ? fx.workerLost(e.player, lostRes, ctx) : null;
+        if (mutiny) await Promise.race([mutiny, wait(500)]);
         for (const res of RESOURCES) {
           const d = e.delta[res] ?? 0;
           if (!d) continue;
@@ -1414,6 +1426,15 @@ class BoardScreen implements Screen {
         const from = this.takeFromHand(e.player, e.uid);
         if (e.player === this.handSeat) this.handModel = this.handModel.filter((c) => c.uid !== e.uid);
         this.render();
+        const look = e.reason === 'effect' && e.player !== this.shownActive ? fx.discardLook() : null;
+        if (look === 'burn') {
+          await this.burnCard(e.cardId, from, this.heroOf(e.player), ctx);
+          break;
+        }
+        if (look === 'slash') {
+          fx.slashAt(from.left + from.width / 2, from.top + from.height / 2, Math.max(80, from.height), ctx);
+          await wait(220);
+        }
         audio.play('cardDiscard');
         await this.flyToDiscard(e.cardId, from, undefined, this.heroOf(e.player));
         break;
@@ -1524,6 +1545,7 @@ class BoardScreen implements Screen {
       case 'frostApplied':
         shown[e.player].frost[e.resource] = e.total;
         this.render();
+        await fx.frostBreath(this.shownActive, e.player, ctx);
         this.panels[this.sideOf(e.player)].pulse(`.res-${e.resource}`);
         await fx.status('frost', e.player, ctx);
         break;
@@ -1917,6 +1939,49 @@ class BoardScreen implements Screen {
     await anim.finished.catch(() => undefined);
     card.remove();
     if (cardId) this.setDiscardTop(cardId, hero, true);
+  }
+
+  /**
+   * Quema de Pergaminos: the rival's card is held up face up, catches fire,
+   * chars and crumbles to ash where it is; the pile shows it afterwards.
+   */
+  private async burnCard(cardId: string, from: DOMRect, hero: HeroId | undefined, ctx: FxContext): Promise<void> {
+    const card = cardFace(cardId, { calm: true, hero });
+    card.classList.add('flying');
+    const w = Math.max(from.width, 120);
+    const h = from.height * (w / Math.max(1, from.width));
+    const left = from.left + from.width / 2 - w / 2;
+    const top = Math.max(8, from.top + from.height / 2 - h / 2 + 40);
+    card.style.setProperty('--w', `${w}px`);
+    Object.assign(card.style, { left: `${left}px`, top: `${top}px`, transform: 'none' });
+    this.floaters.appendChild(card);
+    const total = 1100 * animScale();
+    const anim = card.animate(
+      [
+        { transform: 'translateY(-30px) scale(.8)', filter: 'none', opacity: 0.6 },
+        { transform: 'translateY(0) scale(1)', filter: 'none', opacity: 1, offset: 0.2 },
+        { transform: 'translateY(-4px) scale(1) rotate(-2deg)', filter: 'sepia(1) saturate(3) brightness(1.1)', opacity: 1, offset: 0.5 },
+        { transform: 'translateY(-14px) scale(.9) rotate(3deg)', filter: 'sepia(1) brightness(.25)', opacity: 0.85, offset: 0.8 },
+        { transform: 'translateY(-30px) scale(.7) rotate(6deg)', filter: 'brightness(0)', opacity: 0 },
+      ],
+      { duration: total, easing: 'ease-in', fill: 'forwards' },
+    );
+    const box = (): DOMRect => card.getBoundingClientRect();
+    // Flames from the moment it catches fire until it is ash.
+    let beats = 0;
+    const ignite = window.setTimeout(() => {
+      const r = box();
+      fx.burnAt(r.left + r.width / 2, r.top + r.height / 2, r.width, r.height, ctx, true);
+      beats = window.setInterval(() => {
+        const b = box();
+        fx.burnAt(b.left + b.width / 2, b.top + b.height / 2, b.width, b.height, ctx);
+      }, 70);
+    }, total * 0.2);
+    await anim.finished.catch(() => undefined);
+    window.clearTimeout(ignite);
+    window.clearInterval(beats);
+    card.remove();
+    this.setDiscardTop(cardId, hero, true);
   }
 
   /** Dismisses the battle event card left on screen, if any. */

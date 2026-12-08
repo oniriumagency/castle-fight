@@ -22,7 +22,7 @@ export type Cue =
   | 'build' | 'buildBig' | 'launch' | 'launchArcane' | 'hit' | 'hitBig' | 'pierce' | 'blocked' | 'crumble' | 'keepFall' | 'wallSwap'
   // Statuses and economy
   | 'burn' | 'frost' | 'shield' | 'cleanse' | 'enchant' | 'drawbridge' | 'reveal' | 'extraTurn'
-  | 'resource' | 'resourceLoss' | 'worker' | 'workerLoss'
+  | 'resource' | 'resourceLoss' | 'worker' | 'workerLoss' | 'tornado' | 'steal' | 'mutiny' | 'hourglass' | 'moonfall' | 'frostBreath' | 'slash'
   // Heroes
   | 'ultimateReady' | 'ultimate'
   | 'ultArquitecta' | 'ultMariscal' | 'ultHechicera' | 'ultAlquimista' | 'ultSaboteadora' | 'ultGuardian'
@@ -646,6 +646,88 @@ export const RECIPES: Record<Cue, Recipe> = {
     level: 0.14,
     vary: 0.03,
     fn: (s) => s.tone(660, 160, { type: 'triangle', gain: 0.04, to: 420 }),
+  },
+  // Drenaje: wind gathering into a howling funnel, then blowing away.
+  tornado: {
+    len: 3,
+    level: 0.6,
+    verb: 0.35,
+    vary: 0.04,
+    fn: (s) => {
+      s.noise(2600, { color: 'brown', gain: 0.6, shape: 'swell', attack: 300, filter: { freq: 260, to: 120 } });
+      s.noise(2500, { color: 'pink', gain: 0.4, shape: 'swell', attack: 250, filter: { type: 'bandpass', freq: 280, to: 1100, q: 3 } });
+      s.noise(2000, { color: 'pink', gain: 0.18, delay: 350, shape: 'swell', filter: { type: 'bandpass', freq: 900, to: 2400, q: 6 } });
+      for (let i = 0; i < 6; i++) s.noise(70, { color: 'white', gain: 0.05, delay: 500 + i * 230, filter: { type: 'bandpass', freq: 2600 + Math.random() * 1500, q: 2 } });
+    },
+  },
+  // A steal: a quick whoosh and a sly little glide.
+  steal: {
+    len: 0.9,
+    level: 0.3,
+    verb: 0.25,
+    vary: 0.05,
+    fn: (s) => {
+      s.noise(600, { color: 'pink', gain: 0.3, shape: 'swell', filter: { type: 'bandpass', freq: 500, to: 2200, q: 2 } });
+      s.tone(880, 260, { type: 'triangle', gain: 0.05, to: 1320, delay: 120 });
+      s.tone(1320, 200, { type: 'triangle', gain: 0.035, to: 990, delay: 300 });
+    },
+  },
+  // Motín: an angry shout of a crowd, a clank of a dropped tool and running feet.
+  mutiny: {
+    len: 1.4,
+    level: 0.45,
+    verb: 0.25,
+    vary: 0.05,
+    fn: (s) => {
+      for (let i = 0; i < 4; i++) s.noise(260, { color: 'pink', gain: 0.18, delay: i * 40, shape: 'swell', filter: { type: 'bandpass', freq: 500 + i * 140, to: 380, q: 5 } });
+      s.fm(1400, 300, { ratio: 2.7, index: 3, gain: 0.05, delay: 120 });
+      for (let i = 0; i < 6; i++) s.thump(140, 40, { gain: 0.12, delay: 380 + i * 140, click: 0.03 });
+    },
+  },
+  // Reloj de Arena: a wooden turn, a soft ticking and the hiss of sand.
+  hourglass: {
+    len: 1.9,
+    level: 0.35,
+    verb: 0.4,
+    fn: (s) => {
+      s.thump(300, 60, { gain: 0.15, delay: 380, click: 0.05 });
+      s.noise(1100, { color: 'pink', gain: 0.06, delay: 500, shape: 'hold', filter: { type: 'highpass', freq: 5000 } });
+      for (let i = 0; i < 5; i++) s.noise(25, { gain: 0.06, delay: 520 + i * 250, filter: { type: 'bandpass', freq: i % 2 ? 2600 : 3200, q: 6 } });
+      bell(s, 81, 900, 0.03, 600, 2);
+    },
+  },
+  // Égida Lunar: a falling shimmer that blooms as the moon lands.
+  moonfall: {
+    len: 1.4,
+    level: 0.35,
+    verb: 0.5,
+    fn: (s) => {
+      s.noise(850, { color: 'white', gain: 0.05, shape: 'swell', filter: { type: 'bandpass', freq: 6000, to: 2000, q: 2 } });
+      bell(s, 88, 800, 0.04, 0, 2);
+      bell(s, 84, 800, 0.035, 200, 2);
+      bell(s, 79, 900, 0.04, 750, 2);
+    },
+  },
+  // Aliento de Escarcha: a long icy exhale with tinkling crystals.
+  frostBreath: {
+    len: 1.4,
+    level: 0.4,
+    verb: 0.35,
+    vary: 0.03,
+    fn: (s) => {
+      s.noise(1000, { color: 'pink', gain: 0.3, shape: 'swell', attack: 80, filter: { type: 'bandpass', freq: 1800, to: 4200, q: 1.5 } });
+      for (let i = 0; i < 8; i++) s.fm(2400 + Math.random() * 2400, 200, { ratio: 2.4, index: 1.3, gain: 0.02, delay: 250 + i * 90 });
+    },
+  },
+  // Espía en la Corte: the swish of a blade.
+  slash: {
+    len: 0.4,
+    level: 0.3,
+    vary: 0.05,
+    fn: (s) => {
+      s.noise(180, { color: 'white', gain: 0.3, shape: 'swell', filter: { type: 'bandpass', freq: 2500, to: 6000, q: 2 } });
+      s.fm(3200, 120, { ratio: 1.5, index: 2, gain: 0.03, delay: 120 });
+    },
   },
   worker: {
     len: 0.45,

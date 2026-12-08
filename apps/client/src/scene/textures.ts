@@ -538,3 +538,23 @@ export function flareTexture(size = 128): Texture {
   g.fillRect(0, 0, size, size);
   return Texture.from(c);
 }
+
+/**
+ * A texture drawn from an SVG file. It starts empty and fills in as soon as
+ * the browser has decoded the image (a few milliseconds, long before a card
+ * needs it).
+ */
+export function svgTexture(svg: string, size = 96, height = size): Texture {
+  return once(`svg:${size}x${height}:${svg}`, () => {
+    const [c, g] = canvas(size, height);
+    const texture = Texture.from(c);
+    const img = new Image();
+    img.onload = () => {
+      g.clearRect(0, 0, size, height);
+      g.drawImage(img, 0, 0, size, height);
+      texture.source.update();
+    };
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    return texture;
+  });
+}

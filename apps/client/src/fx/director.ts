@@ -1,10 +1,10 @@
-import type { BattleEventId, GameEvent, HeroId, PlayerId, School } from '@cardcraft-castles/engine';
+import type { BattleEventId, GameEvent, HeroId, PlayerId, Resource, School } from '@cardcraft-castles/engine';
 import { getCard } from '@cardcraft-castles/engine';
 import { animScale, settings } from '../app/settings';
 import { effectsLow } from '../app/quality';
 import type { Battlefield, ProjectileStyle } from '../scene/battlefield';
 import { heroColor, skyFor } from '../ui/theme';
-import { audio, type Cue } from './audio';
+import { audio, FOOTSTEPS, type Cue } from './audio';
 
 /**
  * VFX and sound director: what the battlefield and the speakers do for each
@@ -85,6 +85,47 @@ const EVENT_CUE: Record<string, Cue> = {
 };
 
 type Damage = Extract<GameEvent, { type: 'damage' }>;
+type ResourcesChanged = Extract<GameEvent, { type: 'resourcesChanged' }>;
+
+const RESOURCES: Resource[] = ['piedra', 'acero', 'mana'];
+
+/** Pieces to show for a gain: one per 1-2 points, at most 4 of each. */
+function gainedPieces(delta: Partial<Record<Resource, number>>): Resource[] {
+  const out: Resource[] = [];
+  for (const res of RESOURCES) {
+    const got = delta[res] ?? 0;
+    for (let i = 0; i < Math.min(4, Math.ceil(got / 1.5)); i++) out.push(res);
+  }
+  return out;
+}
+
+/** Cards whose resources arrive with a look of their own, and from where. */
+const GAIN_LOOK: Record<string, { from: 'ground' | 'sky'; transmute?: boolean }> = {
+  'cantera-abierta': { from: 'ground' },
+  transmutacion: { from: 'sky', transmute: true },
+  'manantial-de-mana': { from: 'sky' },
+  disipar: { from: 'sky' },
+};
+
+/** Tunic colour of each trade's worker (Motín). */
+const TUNIC: Record<Resource, string> = { piedra: '#c98a3a', acero: '#7d8a9a', mana: '#3f7fc0' };
+/** The worker of each resource's trade (Motín). */
+const WORKER = { piedra: 'cantero', acero: 'herrero', mana: 'arcanista' } as const;
+
+/** Pieces to show for a loss: one per 1-2 points, at least one of each resource lost, at most 5 each. */
+function piecesFor(delta: Partial<Record<Resource, number>>): Resource[] {
+  const out: Resource[] = [];
+  for (const res of RESOURCES) {
+    const lost = -(delta[res] ?? 0);
+    for (let i = 0; i < Math.min(5, Math.ceil(lost / 1.5)); i++) out.push(res);
+  }
+  // Mixed, so the funnel carries a bit of everything at once.
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 type Point = { x: number; y: number };
 
 /** The card being resolved, so its attacks can look like it. */
@@ -368,6 +409,87 @@ export const fx = {
     await settle(ctx, target, () => field.animateCastle(target, heights.keep, heights.wall, ms(fell ? 900 : 420)));
   },
 
+  /**
+   * Resources torn from a castle by a card, with a look of their own: Drenaje
+   * is a whirlwind that sucks up stone, swords and crystals; a steal carries
+   * them through the air into the thief's keep. `apply` updates the numbers
+   * when the pieces leave. Returns null when the loss has no special look.
+   */
+  resourcesTaken(e: ResourcesChanged, ctx: FxContext, apply: () => void): Promise<void> | null {
+    if (settings.get().reducedMotion) return null;
+    const look = GAIN_LOOK[e.reason.id];
+    if (look && e.from === undefined && (e.reason.kind === 'card' || e.reason.kind === 'enchantment')) {
+      const gained = gainedPieces(e.delta);
+      if (gained.length) {
+        audio.play(look.transmute ? 'enchant' : 'resource', 0.5, { pan: pan(ctx, e.player) });
+        return ctx.field.gather(ctx.side(e.player), gained, look.from, apply, look.transmute, ms(760));
+      }
+    }
+    const pieces = piecesFor(e.delta);
+    if (!pieces.length) return null;
+    const side = ctx.side(e.player);
+    const p = pan(ctx, e.player);
+    const card = e.reason.kind === 'card' ? e.reason.id : null;
+    if (card === 'drenaje' || (card === 'espejismo' && currentCard === 'drenaje')) {
+      audio.play('tornado', 0.5, { pan: p });
+      ctx.field.shake(4);
+      ctx.field.hitCastle(side, 0x9a7ad0, 0.4);
+      return ctx.field.vortex(side, pieces, apply, ms(2600));
+    }
+    if (e.to !== undefined) {
+      audio.play('steal', 0.5, { pan: p });
+      return ctx.field.carry(side, ctx.side(e.to), pieces, apply, () => audio.play('resource', 0.5, { pan: pan(ctx, e.to!) }), ms(820));
+    }
+    return null;
+  },
+
+  /** The card being resolved (for the board's own card-specific touches). */
+  cardInPlay(): string | null {
+    return currentCard;
+  },
+
+  /** Motín: a worker of the trade that was lost storms out of the castle with a torch. */
+  workerLost(seat: PlayerId, res: Resource, ctx: FxContext): Promise<void> | null {
+    if (settings.get().reducedMotion || currentCard !== 'motin') return null;
+    audio.play('mutiny', 0.5, { pan: pan(ctx, seat) });
+    let step = 0;
+    const where = pan(ctx, seat);
+    const steps = FOOTSTEPS[WORKER[res]];
+    return ctx.field.runaway(ctx.side(seat), res, TUNIC[res], ms(1500), () => {
+      audio.sample(steps[step++ % steps.length]!, { pan: where, gain: 0.55, rate: 0.96 + Math.random() * 0.08 });
+    });
+  },
+
+  /** Aliento de Escarcha, Prisión de Hielo: a breath of frost rolls from the caster to the target, once per card and target. */
+  async frostBreath(from: PlayerId, to: PlayerId, ctx: FxContext): Promise<void> {
+    if (settings.get().reducedMotion || from === to) return;
+    const key = `frost:${currentCard}:${to}`;
+    if (blessed.has(key)) return;
+    blessed.add(key);
+    audio.play('frostBreath', 0.5, { pan: pan(ctx, to) });
+    await ctx.field.frostBreath(ctx.side(from), ctx.side(to), currentCard === 'prision-de-hielo' ? 1.6 : 1, ms(950));
+  },
+
+  /** A card of the rival's torn from their hand by a card: slashed (spy) or burnt (scrolls). Returns the look, if any. */
+  discardLook(): 'slash' | 'burn' | null {
+    if (currentCard === 'espia-en-la-corte') return 'slash';
+    if (currentCard === 'quema-de-pergaminos') return 'burn';
+    return null;
+  },
+
+  slashAt(x: number, y: number, size: number, ctx: FxContext): void {
+    audio.play('slash');
+    ctx.field.slash(x, y, size);
+  },
+
+  /** One beat of flames over a burning card (CSS px). */
+  burnAt(x: number, y: number, w: number, h: number, ctx: FxContext, first = false): void {
+    if (first) audio.play('burn', 0.5, { gain: 0.8 });
+    ctx.field.burst(x, y + h * 0.3, { count: 5, texture: 'flame', color: 0xffe080, colorTo: 0xff2a00, speed: 1.6, angle: -Math.PI / 2, spread: 0.6, gravity: -0.06, size: 26, life: 600, area: { w: w * 0.9, h: h * 0.4 } });
+    ctx.field.burst(x, y, { count: 2, color: [0xffa040, 0xffe080], speed: 1.4, angle: -Math.PI / 2, spread: 1.2, gravity: -0.02, size: 6, life: 900, area: { w, h } });
+    ctx.field.burst(x, y - h * 0.3, { count: 1, texture: 'smoke', color: 0x3a3028, speed: 0.8, angle: -Math.PI / 2, spread: 0.5, gravity: -0.02, size: 40, life: 1000, alpha: 0.4, area: { w: w * 0.6, h: 10 } });
+  },
+
   async structureLost(seat: PlayerId, target: 'keep' | 'wall', amount: number, ctx: FxContext, heights: { keep: number; wall: number }): Promise<void> {
     const side = ctx.side(seat);
     const at = ctx.field.anchor(side, target);
@@ -451,6 +573,10 @@ export const fx = {
       field.burst(at.x, at.y + 30, { count: 26, color: [0xb85c28, 0x8a4a22, 0xe0915a], speed: 1.8, gravity: 0.08, size: 9, life: 1100, area: { w: 50, h: 30 } });
       field.hitCastle(side, 0xb85c28, 0.2);
     } else if (kind === 'shield') {
+      if (currentCard === 'egida-lunar' && !settings.get().reducedMotion) {
+        audio.play('moonfall', 0.5, { pan: p });
+        await field.moonfall(side, ms(900));
+      }
       audio.play('shield', 0.5, { pan: p });
       if (legendaryNow()) holyFire(seat, ctx);
       field.setShield(side, shield);
@@ -496,6 +622,10 @@ export const fx = {
   extraTurn(seat: PlayerId, ctx: FxContext): void {
     const at = ctx.field.anchor(ctx.side(seat), 'keep');
     audio.play('extraTurn');
+    if (!settings.get().reducedMotion) {
+      audio.play('hourglass', 0.5, { pan: pan(ctx, seat) });
+      void ctx.field.hourglass(ctx.side(seat), ms(2200));
+    }
     ctx.field.ring(at.x, at.y, 0x7fdcf5, 180, 900, 0.8);
     ctx.field.burst(at.x, at.y, { count: 20, texture: 'crystal', color: [0x7fdcf5, 0xffffff], speed: 2.5, gravity: 0, size: 12, life: 1100 });
   },
@@ -545,6 +675,8 @@ export const fx = {
 
   async ultimate(seat: PlayerId, heroId: HeroId, ctx: FxContext): Promise<void> {
     ultimateHero = heroId;
+    // What follows comes from the ultimate, not from the last card played.
+    currentCard = null;
     const field = ctx.field;
     const side = ctx.side(seat);
     const at = field.anchor(side, 'keep');

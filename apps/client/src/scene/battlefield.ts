@@ -1,8 +1,8 @@
 import { Application, Assets, Container, Graphics, Rectangle, Sprite, Texture, TilingSprite } from 'pixi.js';
-import { DEFAULT_RULES, type PlayerId } from '@cardcraft-castles/engine';
+import { DEFAULT_RULES, type PlayerId, type Resource } from '@cardcraft-castles/engine';
 import { consoleBrowser, density, effectsLow, particleBudget, reportSlowFrames } from '../app/quality';
 import { settings } from '../app/settings';
-import { artUrl } from '../ui/assets';
+import { artUrl, emblemFile } from '../ui/assets';
 import { DEFAULT_SKY, type SkyMood } from '../ui/theme';
 import { Castle, WIND } from './castle';
 import { castleKit, type ScarKind } from './paintedCastle';
@@ -30,6 +30,7 @@ import {
   sparkTexture,
   stoneTexture,
   towerShadeTexture,
+  svgTexture,
 } from './textures';
 import { Tweens, ease } from './tween';
 
@@ -226,6 +227,43 @@ function isDefaultMood(mood: SkyMood): boolean {
   return mood.top === DEFAULT_SKY.top && mood.middle === DEFAULT_SKY.middle;
 }
 
+/**
+ * A worker's run cycle (Motín), cut from a generated video by
+ * `animaciones-cartas/sprites/herramientas/video-a-sprite.py`: one row of
+ * frames, and a second sheet with only the clothes, in grey, to tint with the
+ * castle's flag colour.
+ */
+const RUNNERS: Record<Resource, { name: string; steps: number[] }> = {
+  piedra: { name: 'cantero', steps: [10, 22] },
+  acero: { name: 'herrero', steps: [1, 13] },
+  mana: { name: 'arcanista', steps: [5, 17] },
+};
+const RUN_FRAMES = 24;
+const RUN_FPS = 24;
+
+interface RunnerSheet {
+  body: Texture[];
+  cloth: Texture[];
+  /** Frames of the cycle where a foot lands. */
+  steps: number[];
+}
+
+async function loadRunner(res: Resource): Promise<RunnerSheet | null> {
+  const { name, steps } = RUNNERS[res];
+  const url = (file: string): string => `${import.meta.env.BASE_URL}sprites/${file}.webp`;
+  try {
+    const [body, cloth] = await Promise.all([Assets.load<Texture>(url(`${name}-carrera`)), Assets.load<Texture>(url(`${name}-carrera-ropa`))]);
+    if (!body?.width || !cloth?.width) return null;
+    const cut = (sheet: Texture): Texture[] => {
+      const w = sheet.width / RUN_FRAMES;
+      return Array.from({ length: RUN_FRAMES }, (_, i) => new Texture({ source: sheet.source, frame: new Rectangle(i * w, 0, w, sheet.height) }));
+    };
+    return { body: cut(body), cloth: cut(cloth), steps };
+  } catch {
+    return null;
+  }
+}
+
 async function loadArt(path: string): Promise<Texture | null> {
   try {
     const texture = await trackArt(Assets.load<Texture>({ src: artUrl(path), parser: 'loadTextures' }));
@@ -348,8 +386,16 @@ export class Battlefield {
     { keep: 30, wall: 10 },
   ];
 
+  /** Each worker's run cycle, once loaded (until then Motín draws a silhouette). */
+  private runners: Partial<Record<Resource, RunnerSheet>> = {};
+
   constructor(private readonly app: Application) {
     this.tweens = new Tweens(app.ticker);
+    for (const res of Object.keys(RUNNERS) as Resource[]) {
+      void loadRunner(res).then((sheet) => {
+        if (sheet) this.runners[res] = sheet;
+      });
+    }
     this.textures = {
       glow: particleTexture(),
       rubble: rubbleTexture(),
@@ -1299,6 +1345,675 @@ export class Battlefield {
       },
       ease.inCubic,
     );
+  }
+
+  /** A resource as a flying piece: a stone block, a sword or a crystal (the HUD's own emblems). */
+  private pieceTexture(res: Resource): Texture {
+    return svgTexture(emblemFile(res), 96);
+  }
+
+  /**
+   * A whirlwind over a castle (Drenaje): a dark funnel forms at its foot,
+   * sweeps across it and sucks up the pieces it names, stone blocks, swords
+   * and crystals, spinning them up into the sky. `onTaken` fires when the
+   * first pieces leave the castle. Resolves when the funnel has blown away.
+   */
+  vortex(player: PlayerId, pieces: Resource[], onTaken?: () => void, ms = 2600): Promise<void> {
+    const base = this.anchor(player, 'base');
+    const keep = this.anchor(player, 'keep');
+    const w = Math.max(60, this.castles[player].keepWidth);
+    const ground = base.y - 4;
+    const height = Math.max(240, base.y - keep.y + 170);
+    const rBottom = 10;
+    const rTop = Math.max(130, w * 1.8);
+    const lean = (player === 0 ? 1 : -1) * w * 0.35;
+    const low = effectsLow();
+    const radius = (h: number): number => rBottom + (rTop - rBottom) * Math.pow(Math.max(0, h), 1.5);
+
+    // The funnel: wisps of dark cloud and violet streaks orbiting the axis.
+    interface Wisp { sprite: Sprite; h: number; angle: number; spin: number; rise: number; size: number; streak: boolean }
+    const wisps: Wisp[] = [];
+    const add = (streak: boolean): void => {
+      const sprite = this.takeSprite(streak ? this.textures.spark : this.textures.smoke);
+      if (!sprite) return;
+      sprite.blendMode = streak ? 'add' : 'normal';
+      const dark = [0x3a2e52, 0x5a4a78, 0x7a6a96, 0x9a8aa8, 0x4a3c62];
+      sprite.tint = streak ? [0xb79cff, 0x7fdcf5, 0xe0d4ff][wisps.length % 3] : dark[wisps.length % dark.length];
+      sprite.alpha = 0;
+      wisps.push({ sprite, h: Math.random(), angle: Math.random() * Math.PI * 2, spin: 0.011 + Math.random() * 0.006, rise: 0.00022 + Math.random() * 0.00018, size: streak ? 22 + Math.random() * 16 : 0.9 + Math.random() * 0.5, streak });
+    };
+    for (let i = 0; i < (low ? 34 : 80); i++) add(false);
+    // The wind: many thin lines wrapped around the funnel, each a short arc of
+    // its ring, turning and climbing; brighter in front, faint behind.
+    interface Gust { h: number; angle: number; len: number; spin: number; rise: number; width: number; color: number }
+    const gusts: Gust[] = [];
+    const gustColors = [0xf2ecff, 0xd8ccf0, 0xbfb0dc, 0xe6f6ff];
+    for (let i = 0; i < (low ? 40 : 90); i++) {
+      gusts.push({ h: Math.random(), angle: Math.random() * Math.PI * 2, len: 0.6 + Math.random() * 1.4, spin: 0.012 + Math.random() * 0.006, rise: 0.00018 + Math.random() * 0.00016, width: 0.8 + Math.random() * 1.2, color: gustColors[i % gustColors.length] });
+    }
+    const wind = new Graphics();
+    this.fxLayer.addChild(wind);
+
+    // The pieces it steals, torn out of the castle one after another.
+    interface Piece { sprite: Sprite; x0: number; y0: number; start: number; angle: number; h0: number; glow: number }
+    const loot: Piece[] = [];
+    const span = 0.42;
+    pieces.forEach((res, i) => {
+      const sprite = this.takeSprite(this.pieceTexture(res));
+      if (!sprite) return;
+      sprite.visible = false;
+      sprite.blendMode = 'normal';
+      sprite.tint = 0xffffff;
+      const y0 = keep.y + Math.random() * (base.y - keep.y) * 0.85;
+      const x0 = base.x + (Math.random() - 0.5) * w * 1.6;
+      loot.push({ sprite, x0, y0, start: 0.2 + (span * i) / Math.max(1, pieces.length), angle: Math.random() * Math.PI * 2, h0: (ground - y0) / height, glow: res === 'mana' ? 0x7fdcf5 : res === 'acero' ? 0xdfe6ee : 0xe0b25a });
+    });
+    const pieceLife = 0.36;
+
+    let taken = false;
+    let last = 0;
+    let frame = 0;
+    this.flare(base.x, base.y - 40, 0x6a4a9e, 260, 900, 0.5);
+    this.ring(base.x, ground, 0x9a86c0, 160, 900, 0.6);
+    return this.tweens
+      .run(
+        ms,
+        (t) => {
+          const dt = Math.max(0, (t - last) * ms);
+          last = t;
+          frame++;
+          // It forms, sweeps across the castle, then lifts off and thins out.
+          const grow = Math.min(1, t / 0.16);
+          const fade = t > 0.82 ? 1 - (t - 0.82) / 0.18 : 1;
+          const lift = t > 0.78 ? ((t - 0.78) / 0.22) ** 2 * height * 0.6 : 0;
+          const cx = base.x + Math.sin(t * Math.PI * 1.6 - 0.6) * w * 0.45;
+          const axis = (h: number): number => cx + h * lean + Math.sin(t * 9 + h * 4) * 6 * h;
+          const yAt = (h: number): number => ground - lift - h * height * (0.35 + 0.65 * grow);
+          for (const wsp of wisps) {
+            wsp.angle += wsp.spin * dt * (1.6 - wsp.h * 0.8);
+            wsp.h += wsp.rise * dt;
+            if (wsp.h > 1) wsp.h -= 1;
+            const r = radius(wsp.h) * (0.4 + 0.6 * grow);
+            const depth = Math.sin(wsp.angle);
+            const x = axis(wsp.h) + Math.cos(wsp.angle) * r;
+            const y = yAt(wsp.h) + depth * r * 0.18;
+            wsp.sprite.position.set(x, y);
+            const edge = Math.min(1, wsp.h * 6, (1 - wsp.h) * 5);
+            // Smoke puffs follow the funnel's width (narrow at the ground, wide at the top); streaks keep their length.
+            const px = wsp.streak ? wsp.size * (0.7 + wsp.h * 1.3) : wsp.size * (34 + r * 1.3);
+            const k = px / Math.max(wsp.sprite.texture.width, wsp.sprite.texture.height);
+            if (wsp.streak) {
+              wsp.sprite.rotation = -Math.sin(wsp.angle) * 0.25 + (depth > 0 ? Math.PI : 0);
+              wsp.sprite.scale.set(k * 2.4, k * 0.5);
+              wsp.sprite.alpha = (depth > 0 ? 0.9 : 0.3) * edge * fade;
+            } else {
+              wsp.sprite.rotation += 0.02;
+              wsp.sprite.scale.set(k);
+              wsp.sprite.alpha = (0.5 + depth * 0.15) * edge * fade * grow;
+            }
+          }
+          wind.clear();
+          for (const g of gusts) {
+            g.angle += g.spin * dt * (1.7 - g.h * 0.8);
+            g.h += g.rise * dt;
+            if (g.h > 1) g.h -= 1;
+            const r = radius(g.h) * (0.4 + 0.6 * grow);
+            const cxh = axis(g.h);
+            const cyh = yAt(g.h);
+            const edge = Math.min(1, g.h * 8, (1 - g.h) * 6) * fade * grow;
+            if (edge <= 0.02) continue;
+            // The arc in a few steps, split where it passes behind the funnel.
+            const steps = 8;
+            let prevFront: boolean | null = null;
+            for (let k = 0; k <= steps; k++) {
+              const a = g.angle - (g.len * k) / steps;
+              const x = cxh + Math.cos(a) * r;
+              const y = cyh + Math.sin(a) * r * 0.2 - (g.len * k * 2) / steps;
+              const front = Math.sin(a) > 0;
+              if (prevFront === null) wind.moveTo(x, y);
+              else if (front !== prevFront) {
+                wind.lineTo(x, y);
+                wind.stroke({ width: g.width * (prevFront ? 1 : 0.7), color: g.color, alpha: (prevFront ? 0.85 : 0.22) * edge, cap: 'round' });
+                wind.moveTo(x, y);
+              } else wind.lineTo(x, y);
+              prevFront = front;
+            }
+            wind.stroke({ width: g.width * (prevFront ? 1 : 0.7), color: g.color, alpha: (prevFront ? 0.85 : 0.22) * edge, cap: 'round' });
+          }
+          // Dust whipped up where it touches the ground.
+          if (frame % 3 === 0 && fade > 0.3 && lift < 20) {
+            this.burst(axis(0), ground, { count: 2, texture: 'smoke', color: [0xa08870, 0x8a7a8e], speed: 2.2, angle: -Math.PI / 2, spread: 2.6, gravity: -0.02, size: 40, life: 900, alpha: 0.5, area: { w: 50, h: 6 } });
+          }
+          if (frame % 5 === 0 && fade > 0.3) {
+            this.burst(axis(0.1), ground - 8, { count: 1, texture: 'rubble', speed: 3, angle: -Math.PI / 2, spread: 1.6, gravity: 0.25, size: 6, life: 800 });
+          }
+          // The pieces: they pop out of the castle, are dragged to the funnel and ride it up.
+          for (const p of loot) {
+            const u = (t - p.start) / pieceLife;
+            if (u < 0) continue;
+            if (!p.sprite.visible) {
+              p.sprite.visible = true;
+              this.flare(p.x0, p.y0, p.glow, 70, 300, 0.7);
+              this.burst(p.x0, p.y0, { count: 5, texture: 'rubble', color: this.stoneColors(player), speed: 2, gravity: 0.25, size: 6, life: 700 });
+              if (!taken) {
+                taken = true;
+                onTaken?.();
+              }
+            }
+            if (u >= 1) {
+              if (p.sprite.visible && p.sprite.alpha > 0) p.sprite.alpha = 0;
+              continue;
+            }
+            const h = p.h0 + (1.15 - p.h0) * u * u;
+            const angle = p.angle + u * Math.PI * 4.5;
+            const r = radius(Math.min(1, h)) * 0.8;
+            const fx = axis(Math.min(1, h)) + Math.cos(angle) * r;
+            const fy = yAt(h) + Math.sin(angle) * r * 0.18;
+            const pull = Math.min(1, u / 0.3);
+            const k = pull * pull * (3 - 2 * pull);
+            const x = p.x0 + (fx - p.x0) * k;
+            const y = p.y0 + (fy - p.y0) * k;
+            p.sprite.position.set(x, y);
+            p.sprite.rotation += 0.18;
+            const size = 40 * (1 - 0.4 * u) * (1 + Math.sin(angle) * 0.12 * k);
+            p.sprite.scale.set(size / Math.max(1, p.sprite.texture.width));
+            p.sprite.alpha = Math.min(1, (1 - u) * 4) * (Math.sin(angle) < 0 && k > 0.5 ? 0.7 : 1);
+            if (frame % 3 === 0) this.burst(x, y, { count: 1, color: p.glow, speed: 0.3, gravity: 0, size: 12, life: 350, alpha: 0.7 });
+          }
+        },
+        ease.linear,
+      )
+      .then(() => {
+        for (const wsp of wisps) this.releaseSprite(wsp.sprite);
+        wind.destroy();
+        for (const p of loot) this.releaseSprite(p.sprite);
+        if (!taken) onTaken?.();
+      });
+  }
+
+  /**
+   * Stolen pieces carried off (Saqueo Nocturno and every other steal): they
+   * slip out of the victim's castle, fly in a shadowy arc and drop into the
+   * thief's keep with a glint. `onArrive` fires when the first one lands.
+   */
+  carry(from: PlayerId, to: PlayerId, pieces: Resource[], onLeave?: () => void, onArrive?: () => void, ms = 820): Promise<void> {
+    const src = this.anchor(from, 'keep');
+    const srcBase = this.anchor(from, 'base');
+    const dst = this.anchor(to, 'keep');
+    const w = Math.max(50, this.castles[from].keepWidth);
+    this.burst(src.x, (src.y + srcBase.y) / 2, { count: 6, texture: 'smoke', color: [0x2a2238, 0x3d3150], speed: 1.2, gravity: -0.01, size: 60, life: 1100, alpha: 0.6, area: { w: w, h: 60 } });
+    onLeave?.();
+    let arrived = false;
+    const flights = pieces.map((res, i) => {
+      const sprite = this.takeSprite(this.pieceTexture(res));
+      if (!sprite) return Promise.resolve();
+      sprite.blendMode = 'normal';
+      sprite.tint = 0xffffff;
+      sprite.visible = false;
+      const start = { x: src.x + (Math.random() - 0.5) * w, y: src.y + 20 + Math.random() * (srcBase.y - src.y) * 0.5 };
+      const end = { x: dst.x + (Math.random() - 0.5) * 30, y: dst.y + 10 + Math.random() * 20 };
+      const cx = (start.x + end.x) / 2;
+      const cy = Math.min(start.y, end.y) - Math.min(260, Math.abs(end.x - start.x) * 0.35) - Math.random() * 40;
+      const glow = res === 'mana' ? 0x7fdcf5 : res === 'acero' ? 0xdfe6ee : 0xe0b25a;
+      let frame = 0;
+      return new Promise<void>((r) => setTimeout(r, i * 90))
+        .then(() => {
+          sprite.visible = true;
+          return this.tweens.run(ms, (t) => {
+            frame++;
+            const x = (1 - t) ** 2 * start.x + 2 * (1 - t) * t * cx + t * t * end.x;
+            const y = (1 - t) ** 2 * start.y + 2 * (1 - t) * t * cy + t * t * end.y;
+            sprite.position.set(x, y);
+            sprite.rotation += 0.14;
+            sprite.scale.set((34 * (1 + Math.sin(t * Math.PI) * 0.25)) / Math.max(1, sprite.texture.width));
+            if (frame % 2 === 0) this.burst(x, y, { count: 1, texture: 'smoke', color: 0x2e2440, speed: 0.3, gravity: -0.01, size: 22, life: 600, alpha: 0.45 });
+            if (frame % 3 === 0) this.burst(x, y, { count: 1, color: glow, speed: 0.4, gravity: 0, size: 10, life: 320 });
+          }, ease.inOutCubic);
+        })
+        .then(() => {
+          this.releaseSprite(sprite);
+          this.flare(end.x, end.y, glow, 90, 320, 0.8);
+          this.burst(end.x, end.y, { count: 6, texture: 'spark', color: [glow, 0xffffff], speed: 3, gravity: 0.08, size: 14, life: 380 });
+          if (!arrived) {
+            arrived = true;
+            onArrive?.();
+          }
+        });
+    });
+    return Promise.all(flights).then(() => undefined);
+  }
+
+  /** A small worker on the run with a torch, in a tunic of their trade's colour (Motín). */
+  private workerTexture(tunic: string): Texture {
+    // A dark running silhouette, tunic in the trade's colour, torch held high.
+    const ink = '#2b1e16';
+    return svgTexture(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="128" viewBox="0 0 48 64" stroke-linecap="round" stroke-linejoin="round" fill="none">` +
+        `<path d="M38 13 L42 2" stroke="#5a3418" stroke-width="3"/>` +
+        `<path d="M26 34 L17 43 L9 46" stroke="${ink}" stroke-width="6"/>` +
+        `<path d="M29 34 L37 44 L35 57" stroke="${ink}" stroke-width="6"/>` +
+        `<path d="M32 58 L39 58" stroke="${ink}" stroke-width="4"/>` +
+        `<path d="M8 44 L7 50" stroke="${ink}" stroke-width="4"/>` +
+        `<path d="M23 20 L14 28" stroke="${ink}" stroke-width="4.5"/>` +
+        `<path d="M21 17 Q27 14 32 17 L33 33 Q28 36 23 35 Z" fill="${tunic}" stroke="${ink}" stroke-width="1.6"/>` +
+        `<path d="M23 31 L33 30" stroke="${ink}" stroke-width="2.4"/>` +
+        `<path d="M31 19 L39 11" stroke="${ink}" stroke-width="4.5"/>` +
+        `<circle cx="29" cy="10" r="5.6" fill="${ink}"/>` +
+        `</svg>`,
+      96,
+      128,
+    );
+  }
+
+  /**
+   * Mutiny: a worker storms out of the castle gate and runs off the field,
+   * kicking up dust, in clothes of the castle's flag colour: the worker of
+   * that resource's trade. `tunic`: the trade's colour, for the drawn
+   * silhouette while the sprite loads. `onStep` is called on each footfall.
+   */
+  runaway(player: PlayerId, trade: Resource, tunic: string, ms = 1500, onStep?: () => void): Promise<void> {
+    const base = this.anchor(player, 'base');
+    // Out of the gate and off across the open field, where the grass shows them clearly.
+    const dir = player === 1 ? -1 : 1;
+    const runner = this.runners[trade] ?? null;
+    const sprite = this.takeSprite(runner ? runner.body[0]! : this.workerTexture(tunic));
+    if (!sprite) return Promise.resolve();
+    const cloth = runner ? this.takeSprite(runner.cloth[0]!) : null;
+    for (const s of [sprite, cloth]) {
+      if (!s) continue;
+      s.blendMode = 'normal';
+      s.tint = 0xffffff;
+    }
+    if (cloth) cloth.tint = this.castles[player]?.banner ?? 0xffffff;
+    const h = runner ? 46 : 42;
+    const k = h / Math.max(1, sprite.texture.height || 128);
+    const startX = base.x;
+    const y0 = base.y + 8 - h / 2;
+    const run = Math.min(380, this.width * 0.26);
+    this.burst(startX, base.y - 4, { count: 6, texture: 'smoke', color: 0xa89070, speed: 1.6, spread: Math.PI * 0.8, gravity: -0.01, size: 36, life: 900, alpha: 0.5 });
+    if (!runner) this.flare(startX, y0, 0xff8a40, 120, 400, 0.6);
+    let tick = 0;
+    let lastFrame = -1;
+    return this.tweens
+      .run(
+        ms,
+        (t) => {
+          tick++;
+          const x = startX + dir * run * t;
+          const grow = Math.min(1, t / 0.12);
+          const alpha = t > 0.8 ? (1 - t) / 0.2 : 1;
+          if (runner) {
+            // The run cycle carries its own stride and bob.
+            const n = Math.floor(((t * ms) / 1000) * RUN_FPS);
+            const f = n % RUN_FRAMES;
+            if (n !== lastFrame) {
+              if (runner.steps.includes(f) && lastFrame >= 0) onStep?.();
+              lastFrame = n;
+              sprite.texture = runner.body[f]!;
+              if (cloth) cloth.texture = runner.cloth[f]!;
+            }
+            for (const s of [sprite, cloth]) {
+              if (!s) continue;
+              s.position.set(x, y0);
+              s.scale.set(k * grow * dir, k * grow);
+              s.rotation = 0;
+              s.alpha = alpha;
+            }
+            if (tick % 3 === 0) this.burst(x - dir * 6, base.y + 12, { count: 1, texture: 'smoke', color: 0xb8a080, speed: 0.8, angle: -Math.PI / 2 - dir * 1.1, spread: 0.6, gravity: -0.01, size: 20, life: 600, alpha: 0.4 * alpha });
+            return;
+          }
+          const hop = Math.abs(Math.sin(t * Math.PI * 9)) * 7;
+          const y = y0 - hop;
+          sprite.position.set(x, y);
+          sprite.scale.set(k * grow * dir, k * grow);
+          sprite.rotation = dir * (0.12 + Math.sin(t * Math.PI * 18) * 0.06);
+          sprite.alpha = alpha;
+          // The torch held up and back, and dust at the heels.
+          const torch = { x: x + dir * 11 * grow, y: y - 18 * grow };
+          this.burst(torch.x, torch.y, { count: 2, texture: 'flame', color: 0xffd060, colorTo: 0xff3a10, speed: 1.4, angle: -Math.PI / 2 - dir * 0.6, spread: 0.6, gravity: -0.05, size: 26, life: 420, alpha });
+          if (tick % 4 === 0) this.flare(torch.x, torch.y, 0xff9a40, 90, 260, 0.5 * alpha);
+          if (tick % 3 === 0) this.burst(x - dir * 8, base.y + 12, { count: 1, texture: 'smoke', color: 0xb8a080, speed: 0.8, angle: -Math.PI / 2 - dir * 1.1, spread: 0.6, gravity: -0.01, size: 22, life: 600, alpha: 0.45 * alpha });
+        },
+        ease.linear,
+      )
+      .then(() => {
+        this.releaseSprite(sprite);
+        if (cloth) this.releaseSprite(cloth);
+      });
+  }
+
+  /**
+   * The hourglass of the card (Reloj de Arena): dark wrought-iron frame with
+   * scrollwork and twisted pillars, glowing turquoise sand. It appears high
+   * over the keep, turns over in one stroke and pours its sand, wrapped in
+   * swirling cyan wisps, sparkles and a few drifting autumn leaves.
+   */
+  hourglass(player: PlayerId, ms = 2200): Promise<void> {
+    const keep = this.anchor(player, 'keep');
+    const iron = '#2e2a26';
+    const bronze = '#6e5e44';
+    const rim = '#f2c66a';
+    const sprite = this.takeSprite(
+      svgTexture(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="288" viewBox="0 0 96 144" stroke-linejoin="round" stroke-linecap="round">` +
+          // Glass and sand (drawn first, the frame goes over it).
+          `<path d="M20 26 C20 52 40 62 46 72 C40 82 20 92 20 118 H76 C76 92 56 82 50 72 C56 62 76 52 76 26 Z" fill="#9ff6ff" fill-opacity=".16" stroke="#d8fbff" stroke-opacity=".8" stroke-width="1.2"/>` +
+          `<path d="M24 116 C26 100 38 92 48 86 C58 92 70 100 72 116 Z" fill="#33d6e0"/>` +
+          `<path d="M30 112 C34 102 42 96 48 92 C54 96 60 102 64 112 Z" fill="#9ffcff" opacity=".75"/>` +
+          `<path d="M34 34 H62 C60 44 52 50 48 56 C44 50 36 44 34 34 Z" fill="#33d6e0" opacity=".85"/>` +
+          `<path d="M47.3 58 V84" stroke="#bffcff" stroke-width="1.4" opacity=".9"/>` +
+          `<path d="M25 30 C26 48 36 58 42 66" fill="none" stroke="#fff" stroke-width="1.6" opacity=".55"/>` +
+          // Twisted iron pillars.
+          `<path d="M12 24 V120" stroke="${iron}" stroke-width="7"/><path d="M84 24 V120" stroke="${iron}" stroke-width="7"/>` +
+          `<path d="M9 32 l6 5 M9 44 l6 5 M9 56 l6 5 M9 68 l6 5 M9 80 l6 5 M9 92 l6 5 M9 104 l6 5" stroke="${bronze}" stroke-width="1.6"/>` +
+          `<path d="M81 32 l6 5 M81 44 l6 5 M81 56 l6 5 M81 68 l6 5 M81 80 l6 5 M81 92 l6 5 M81 104 l6 5" stroke="${bronze}" stroke-width="1.6"/>` +
+          `<path d="M87 26 V118" stroke="${rim}" stroke-width="1" opacity=".8"/>` +
+          // Scrollwork brackets at the four corners.
+          `<path d="M16 28 C26 28 30 34 26 40 C23 44 18 40 21 36 M80 28 C70 28 66 34 70 40 C73 44 78 40 75 36 M16 116 C26 116 30 110 26 104 C23 100 18 104 21 108 M80 116 C70 116 66 110 70 104 C73 100 78 104 75 108" fill="none" stroke="${iron}" stroke-width="3.2"/>` +
+          `<path d="M16 28 C26 28 30 34 26 40 M80 28 C70 28 66 34 70 40 M16 116 C26 116 30 110 26 104 M80 116 C70 116 66 110 70 104" fill="none" stroke="${bronze}" stroke-width="1"/>` +
+          // Heavy round plates, top and bottom, rim-lit in gold.
+          `<path d="M4 16 C4 10 92 10 92 16 V24 C92 30 4 30 4 24 Z" fill="${iron}" stroke="#14110e" stroke-width="1.2"/>` +
+          `<ellipse cx="48" cy="15" rx="44" ry="5.5" fill="#4a423a" stroke="${bronze}" stroke-width="1.2"/>` +
+          `<path d="M8 22 C20 27 76 27 88 22" fill="none" stroke="${bronze}" stroke-width="1.4"/>` +
+          `<path d="M4 120 C4 114 92 114 92 120 V128 C92 134 4 134 4 128 Z" fill="${iron}" stroke="#14110e" stroke-width="1.2"/>` +
+          `<ellipse cx="48" cy="119" rx="44" ry="5.5" fill="#4a423a" stroke="${bronze}" stroke-width="1.2"/>` +
+          `<path d="M8 126 C20 131 76 131 88 126" fill="none" stroke="${bronze}" stroke-width="1.4"/>` +
+          `<path d="M60 131 C76 130 88 128 91 124 M62 27 C76 26 88 24 91 20" fill="none" stroke="${rim}" stroke-width="1.4" opacity=".9"/>` +
+          `</svg>`,
+        192,
+        288,
+      ),
+    );
+    if (!sprite) return Promise.resolve();
+    sprite.blendMode = 'normal';
+    sprite.tint = 0xffffff;
+    const cx = keep.x;
+    const cy = Math.max(100, keep.y - 130);
+    const height = 140;
+    const k = height / Math.max(1, sprite.texture.height || 288);
+    const halo = this.takeSprite(this.textures.glow);
+    if (halo) {
+      halo.blendMode = 'add';
+      halo.tint = 0x30d8e0;
+    }
+    const wisps = new Graphics();
+    this.fxLayer.addChildAt(wisps, Math.max(0, this.fxLayer.getChildIndex(sprite)));
+    const ribbons = Array.from({ length: effectsLow() ? 3 : 6 }, (_, i) => ({ phase: (i / 6) * Math.PI * 2, tilt: (Math.random() - 0.5) * 0.6, width: 1.5 + Math.random() * 2.5, color: [0x5ff2f2, 0x9ffcff, 0x30c8d8][i % 3] }));
+    this.flare(cx, cy, 0x40e0e8, 220, 900, 0.45);
+    let flipped = false;
+    let frame = 0;
+    return this.tweens
+      .run(
+        ms,
+        (t) => {
+          frame++;
+          const appear = Math.min(1, t / 0.14);
+          const pop = appear < 1 ? 1 + Math.sin(appear * Math.PI) * 0.12 : 1;
+          const fade = t > 0.86 ? (1 - t) / 0.14 : 1;
+          const y = cy + Math.sin(t * 5) * 4;
+          sprite.scale.set(k * appear * pop);
+          sprite.position.set(cx, y);
+          // Turns over between 18% and 42%, with a slight overshoot wobble after.
+          const turn = Math.min(1, Math.max(0, (t - 0.18) / 0.24));
+          const eased = turn < 0.5 ? 2 * turn * turn : 1 - (-2 * turn + 2) ** 2 / 2;
+          const wobble = turn >= 1 ? Math.sin((t - 0.42) * 30) * Math.max(0, 0.08 - (t - 0.42) * 0.3) : 0;
+          sprite.rotation = Math.PI * eased + wobble;
+          sprite.alpha = fade;
+          if (halo) {
+            halo.position.set(cx, y);
+            halo.scale.set((height * 0.9 * appear) / 32);
+            halo.alpha = (0.3 + Math.sin(t * 20) * 0.05) * fade;
+          }
+          // Swirling turquoise wisps around the glass, brighter in front.
+          wisps.clear();
+          for (const r of ribbons) {
+            const spin = t * 9 + r.phase;
+            let prevFront: boolean | null = null;
+            for (let n = 0; n <= 14; n++) {
+              const u = n / 14;
+              const a = spin + u * 2.6;
+              const rx = height * (0.42 + 0.18 * Math.sin(u * Math.PI));
+              const px = cx + Math.cos(a) * rx * appear;
+              const py = y + (u - 0.5) * height * 1.25 + Math.sin(a) * 10 + Math.cos(a) * rx * r.tilt;
+              const front = Math.sin(a) > 0;
+              if (prevFront === null) wisps.moveTo(px, py);
+              else {
+                wisps.lineTo(px, py);
+                if (front !== prevFront || n === 14) {
+                  wisps.stroke({ width: r.width * (prevFront ? 1 : 0.6), color: r.color, alpha: (prevFront ? 0.75 : 0.25) * fade * appear * Math.sin(u * Math.PI + 0.2), cap: 'round' });
+                  wisps.moveTo(px, py);
+                }
+              }
+              prevFront = front;
+            }
+          }
+          if (turn >= 1 && !flipped) {
+            flipped = true;
+            this.ring(cx, y, 0x9ffcff, 110, 700, 0.6);
+            this.flare(cx, y, 0x9ffcff, 200, 500, 0.6);
+            this.burst(cx, y, { count: 18, texture: 'crystal', color: [0x5ff2f2, 0xffffff, 0x9ffcff], speed: 4.5, gravity: 0.02, drag: 0.95, size: 12, life: 800 });
+          }
+          // Sand pours through the neck once it has turned.
+          if (flipped && t < 0.86) {
+            this.burst(cx, y - 4, { count: 1, color: [0x9ffcff, 0x5ff2f2], speed: 1.6, angle: Math.PI / 2, spread: 0.06, gravity: 0.05, size: 6, life: 340 });
+          }
+          if (frame % 2 === 0 && fade > 0.3) {
+            this.burst(cx, y, { count: 1, texture: 'crystal', color: [0x9ffcff, 0xffffff, 0x5ff2f2], speed: 0.8, angle: -Math.PI / 2, spread: 2.4, gravity: -0.02, size: 8, life: 1000, area: { w: height * 0.9, h: height * 1.1 } });
+          }
+          // Golden embers off the bottom rim and a few autumn leaves drifting by.
+          if (frame % 5 === 0 && fade > 0.3) {
+            this.burst(cx, y + height * 0.46 * (flipped ? -1 : 1), { count: 1, texture: 'spark', color: [0xffd27a, 0xffb43c], speed: 1.2, angle: Math.PI / 2, spread: 1.6, gravity: 0.04, size: 10, life: 500, area: { w: height * 0.6, h: 4 } });
+          }
+          if (frame % 16 === 0 && fade > 0.5) {
+            this.burst(cx + (Math.random() - 0.5) * height * 1.6, y - height * 0.7, { count: 1, texture: 'rubble', color: [0xd08a30, 0xb8642a, 0xe0b050], speed: 0.6, angle: Math.PI / 2, spread: 1.2, gravity: 0.03, size: 9, life: 1600 });
+          }
+        },
+        ease.linear,
+      )
+      .then(() => {
+        this.releaseSprite(sprite);
+        if (halo) this.releaseSprite(halo);
+        wisps.destroy();
+      });
+  }
+
+  /** A crescent moon glides down onto the keep and bursts into silver light (Égida Lunar). Resolves on landing. */
+  moonfall(player: PlayerId, ms = 900): Promise<void> {
+    const keep = this.anchor(player, 'keep');
+    const moon = this.takeSprite(
+      svgTexture(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><path d="M40 4 A28 28 0 1 0 60 44 A22 22 0 1 1 40 4Z" fill="#f2f7ff" stroke="#bcd8ff" stroke-width="1.5"/><circle cx="22" cy="40" r="3" fill="#d6e4f7"/><circle cx="30" cy="52" r="2" fill="#d6e4f7"/><circle cx="16" cy="28" r="2" fill="#d6e4f7"/></svg>`,
+        128,
+      ),
+    );
+    const glow = this.takeSprite(this.textures.glow);
+    if (!moon) return Promise.resolve();
+    moon.blendMode = 'normal';
+    moon.tint = 0xffffff;
+    if (glow) {
+      glow.blendMode = 'add';
+      glow.tint = 0xaee8ff;
+      glow.alpha = 0.7;
+    }
+    const start = { x: keep.x + (player === 1 ? -140 : 140), y: -60 };
+    const end = { x: keep.x, y: keep.y - 30 };
+    const size = 70;
+    let frame = 0;
+    return this.tweens
+      .run(
+        ms,
+        (t) => {
+          frame++;
+          const x = start.x + (end.x - start.x) * t;
+          const y = start.y + (end.y - start.y) * t;
+          const s = size * (0.7 + t * 0.4);
+          moon.position.set(x, y);
+          moon.scale.set(s / Math.max(1, moon.texture.width || 128));
+          moon.rotation = -0.4 + t * 0.4;
+          glow?.position.set(x, y);
+          glow?.scale.set((s * 3) / 32);
+          if (frame % 2 === 0) this.burst(x, y, { count: 2, texture: 'crystal', color: [0xaee8ff, 0xffffff], speed: 0.6, gravity: 0.02, size: 9, life: 700, area: { w: s * 0.6, h: s * 0.6 } });
+        },
+        ease.inOutCubic,
+      )
+      .then(() => {
+        this.releaseSprite(moon);
+        if (glow) this.releaseSprite(glow);
+        this.flash(0xdcecff, 0.25, 300);
+        this.flare(end.x, end.y, 0xdcecff, 340, 700, 0.8);
+        this.ring(end.x, end.y, 0xaee8ff, 260, 900, 0.9);
+        this.burst(end.x, end.y, { count: 30, texture: 'crystal', color: [0xaee8ff, 0xffffff, 0xd8c8ff], speed: 5, gravity: 0.02, drag: 0.96, size: 13, life: 900 });
+      });
+  }
+
+  /**
+   * A breath of frost from one castle to another: a cone of icy mist and
+   * snowflakes that rolls across the field. Resolves when it reaches the target.
+   */
+  frostBreath(from: PlayerId, to: PlayerId, power = 1, ms = 950): Promise<void> {
+    const src = this.anchor(from, 'keep');
+    const dst = this.anchor(to, 'keep');
+    const dstBase = this.anchor(to, 'base');
+    const target = { x: dst.x, y: (dst.y + dstBase.y) / 2 };
+    const mouth = { x: src.x + (dst.x > src.x ? 30 : -30), y: src.y + 10 };
+    const dist = Math.hypot(target.x - mouth.x, target.y - mouth.y);
+    const angle = Math.atan2(target.y - mouth.y, target.x - mouth.x);
+    const travel = 700;
+    const speed = (dist / (travel / 16.67)) * 1.05;
+    this.flare(mouth.x, mouth.y, 0xbff3ff, 160, 500, 0.7);
+    const emit = ms * 0.75;
+    let frame = 0;
+    const flow = this.tweens.run(
+      emit,
+      () => {
+        frame++;
+        this.burst(mouth.x, mouth.y, { count: Math.round(4 * power), texture: 'smoke', color: [0xf0faff, 0xd4f0ff, 0xb8e4f8], speed, angle, spread: 0.26, gravity: 0, drag: 1, size: 56, grow: 1.02, life: travel * 1.1, alpha: 0.85, area: { w: 14, h: 14 } });
+        this.burst(mouth.x, mouth.y, { count: Math.round(2 * power), color: [0xbff3ff, 0xffffff], speed, angle, spread: 0.18, gravity: 0, drag: 1, size: 34, life: travel, alpha: 0.6 });
+        this.burst(mouth.x, mouth.y, { count: Math.round(2 * power), texture: 'crystal', color: [0xffffff, 0xbff3ff, 0x7fdcf5], speed: speed * 1.05, angle, spread: 0.3, gravity: 0, drag: 1, size: 18, life: travel, area: { w: 8, h: 8 } });
+        if (frame % 2 === 0) this.burst(mouth.x, mouth.y, { count: 1, texture: 'spark', color: 0xe6faff, speed: speed * 1.1, angle, spread: 0.12, gravity: 0, drag: 1, size: 22, life: travel * 0.9 });
+      },
+      ease.linear,
+    );
+    void flow;
+    return new Promise<void>((r) => setTimeout(r, travel)).then(() => {
+      this.ring(target.x, target.y, 0xbff3ff, 200, 800, 0.9);
+      this.flare(target.x, target.y, 0xdff6ff, 260, 600, 0.6);
+      if (power > 1) {
+        // Prisión de Hielo: shards of ice burst out of the ground all around.
+        for (let i = 0; i < 3; i++) {
+          setTimeout(() => this.burst(dstBase.x, dstBase.y - 6, { count: 14, texture: 'crystal', color: [0xbff3ff, 0xffffff, 0x7fdcf5], speed: 6, angle: -Math.PI / 2, spread: 0.9, gravity: 0.18, size: 18, life: 900, area: { w: 200, h: 6 } }), i * 140);
+        }
+      }
+    });
+  }
+
+  /**
+   * Resources arriving at a castle (Cantera Abierta, Transmutación, Manantial
+   * de Maná...): pieces rise from the ground or fall from the sky and drop into
+   * the keep with a glint. `transmute`: they start as crystals and turn into
+   * what they become halfway. `onFirst` fires when the first one lands.
+   */
+  gather(player: PlayerId, pieces: Resource[], from: 'ground' | 'sky', onFirst?: () => void, transmute = false, ms = 760): Promise<void> {
+    const keep = this.anchor(player, 'keep');
+    const base = this.anchor(player, 'base');
+    const w = Math.max(50, this.castles[player].keepWidth);
+    let landed = false;
+    const flights = pieces.map((res, i) => {
+      const sprite = this.takeSprite(this.pieceTexture(transmute ? 'mana' : res));
+      if (!sprite) return Promise.resolve();
+      sprite.blendMode = 'normal';
+      sprite.tint = 0xffffff;
+      sprite.visible = false;
+      const side = (i % 2 ? 1 : -1) * (0.6 + Math.random() * 0.8);
+      // From the ground: in the open grass in front of the castle, towards the middle of the field.
+      const inward = player === 1 ? -1 : 1;
+      const start = from === 'ground' ? { x: base.x + inward * w * (1.6 + i * 0.55) + (Math.random() - 0.5) * 20, y: base.y + 16 } : { x: keep.x + side * w * 1.2, y: Math.max(-30, keep.y - 260 - Math.random() * 60) };
+      const end = { x: keep.x + (Math.random() - 0.5) * 24, y: keep.y + 14 };
+      const cx = (start.x + end.x) / 2 + (from === 'ground' ? side * 20 : 0);
+      const cy = from === 'ground' ? Math.min(start.y, end.y) - 140 - Math.random() * 40 : (start.y + end.y) / 2;
+      const glow = res === 'mana' ? 0x7fdcf5 : res === 'acero' ? 0xdfe6ee : 0xe0b25a;
+      let swapped = !transmute;
+      let frame = 0;
+      return new Promise<void>((r) => setTimeout(r, i * (from === 'ground' ? 220 : 110)))
+        .then(() => {
+          if (from === 'ground') {
+            // The ground cracks open and the block heaves out of it before it flies.
+            this.shake(2);
+            this.groundDust(start.x, start.y, 90, 1.4, 0xa08a6a);
+            this.burst(start.x, start.y, { count: 16, texture: 'rubble', color: [0x8a7458, 0x6e5a44, 0xa89070], speed: 3.6, angle: -Math.PI / 2, spread: 1.4, gravity: 0.3, size: 11, life: 1000 });
+            this.burst(start.x, start.y, { count: 7, texture: 'smoke', color: [0xa08a6a, 0xc0a880], speed: 1.8, angle: -Math.PI / 2, spread: 1.8, gravity: -0.01, size: 70, life: 1300, alpha: 0.7 });
+          }
+          sprite.visible = true;
+          const flight = from === 'ground' ? ms * 1.35 : ms;
+          return this.tweens.run(flight, (t) => {
+            frame++;
+            // From the ground the block first heaves slowly out of the earth, shaking, then flies.
+            const heave = from === 'ground' ? 0.32 : 0;
+            let x: number;
+            let y: number;
+            let rise = 1;
+            if (t < heave) {
+              const u = t / heave;
+              rise = 0.35 + 0.65 * u;
+              x = start.x + Math.sin(u * 40) * 2;
+              y = start.y - 34 * u * u;
+              if (frame % 2 === 0) this.burst(start.x, start.y, { count: 2, texture: 'rubble', color: [0x8a7458, 0x6e5a44, 0xa89070], speed: 2.4, angle: -Math.PI / 2, spread: 1.6, gravity: 0.3, size: 7, life: 700 });
+            } else {
+              const u = (t - heave) / (1 - heave);
+              const sx = start.x;
+              const sy = start.y - 34;
+              x = (1 - u) ** 2 * sx + 2 * (1 - u) * u * cx + u * u * end.x;
+              y = (1 - u) ** 2 * sy + 2 * (1 - u) * u * cy + u * u * end.y;
+              sprite.rotation += 0.1;
+            }
+            sprite.position.set(x, y);
+            sprite.scale.set((40 * rise * (1 - Math.max(0, t - heave) * 0.4)) / Math.max(1, sprite.texture.width));
+            if (!swapped && t > 0.45) {
+              swapped = true;
+              sprite.texture = this.pieceTexture(res);
+              this.flare(x, y, 0xc9a8ff, 110, 360, 0.9);
+              this.burst(x, y, { count: 8, texture: 'spark', color: [0xc9a8ff, 0xffffff, glow], speed: 3, gravity: 0, size: 14, life: 400 });
+            }
+            if (frame % 3 === 0) this.burst(x, y, { count: 1, color: swapped ? glow : 0x7fdcf5, speed: 0.3, gravity: 0, size: 10, life: 320 });
+          }, from === 'ground' ? ease.inOutCubic : ease.inCubic);
+        })
+        .then(() => {
+          this.releaseSprite(sprite);
+          this.flare(end.x, end.y, glow, 90, 320, 0.8);
+          this.burst(end.x, end.y, { count: 6, texture: 'spark', color: [glow, 0xffffff], speed: 3, gravity: 0.08, size: 14, life: 380 });
+          if (!landed) {
+            landed = true;
+            onFirst?.();
+          }
+        });
+    });
+    return Promise.all(flights).then(() => {
+      if (!landed) onFirst?.();
+    });
+  }
+
+  /** A quick blade slash across a point: a bright streak and sparks (Espía en la Corte). */
+  slash(x: number, y: number, size = 120): void {
+    const g = new Graphics();
+    this.fxLayer.addChild(g);
+    const a = { x: x - size * 0.5, y: y - size * 0.45 };
+    const b = { x: x + size * 0.5, y: y + size * 0.45 };
+    void this.tweens
+      .run(
+        260,
+        (t) => {
+          g.clear();
+          const ex = a.x + (b.x - a.x) * Math.min(1, t * 1.6);
+          const ey = a.y + (b.y - a.y) * Math.min(1, t * 1.6);
+          const sx = a.x + (b.x - a.x) * Math.max(0, t * 1.6 - 0.6);
+          const sy = a.y + (b.y - a.y) * Math.max(0, t * 1.6 - 0.6);
+          g.moveTo(sx, sy).lineTo(ex, ey).stroke({ width: 9, color: 0xc9a8ff, alpha: 0.35 * (1 - t), cap: 'round' });
+          g.moveTo(sx, sy).lineTo(ex, ey).stroke({ width: 3, color: 0xffffff, alpha: 1 - t * 0.6, cap: 'round' });
+        },
+        ease.outCubic,
+      )
+      .then(() => g.destroy());
+    this.burst(x, y, { count: 14, texture: 'spark', color: [0xffffff, 0xc9a8ff], speed: 5, angle: Math.atan2(b.y - a.y, b.x - a.x), spread: 1, gravity: 0.1, size: 16, life: 420 });
   }
 
   /** A rocket that bursts into coloured sparks (victory). */
