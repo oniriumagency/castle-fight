@@ -328,10 +328,14 @@ async function loadCatapult(): Promise<CatapultKit | null> {
   }
 }
 
-/** Spell effects filmed on black (arcane cards), played as additive flipbooks. */
+/** Spell pieces filmed on black (arcane cards), turned opaque (alpha from brightness, `negro-a-alfa.py`). */
 const SPELL_SHEETS = {
-  'lluvia-ascuas': { frames: 48, cols: 14, fps: 24 },
+  /** One falling ember of Lluvia de Ascuas, flame up, looping. */
+  ascua: { frames: 49, cols: 25, fps: 24 },
+  /** Cometa del Ocaso followed frame by frame, its head held still; it flies down at COMET.angle. */
+  'cometa-ocaso': { frames: 64, cols: 12, fps: 24 },
 } as const;
+const COMET = { head: { x: 280 / 322, y: 147 / 182 }, angle: 0.4636 };
 export type SpellSheetName = keyof typeof SPELL_SHEETS;
 
 async function loadSpellSheet(name: SpellSheetName): Promise<Texture[] | null> {
@@ -2361,37 +2365,84 @@ export class Battlefield {
 
   /** A crescent moon glides down onto the keep and bursts into silver light (Égida Lunar). Resolves on landing. */
   /**
-   * Lluvia de Ascuas: the filmed rain of violet embers falls over a castle. Null until loaded.
+   * Lluvia de Ascuas: embers fall one by one over a castle, each a looping flipbook
+   * (cut from Magne's video), and burst in sparks where they land. Null until loaded.
    */
-  emberRain(player: PlayerId, ms = 1800): Promise<void> | null {
-    const frames = this.spells['lluvia-ascuas'];
+  emberRain(player: PlayerId, ms = 1600): Promise<void> | null {
+    const frames = this.spells.ascua;
     if (!frames) return null;
-    const { fps } = SPELL_SHEETS['lluvia-ascuas'];
+    const { fps } = SPELL_SHEETS.ascua;
     const keep = this.anchor(player, 'keep');
     const base = this.anchor(player, 'base');
     const w = Math.max(60, this.castles[player].keepWidth);
-    const height = Math.max(220, (base.y - 10) * 0.9);
-    const k = height / frames[0]!.height;
-    const layers = [0].map((n) => {
-      const sp = new Sprite(frames[0]);
-      sp.anchor.set(0.5, 1);
-      sp.blendMode = 'add';
-      sp.scale.set(k * (n ? -1 : 1), k);
-      sp.position.set(keep.x + w * 0.1, base.y + 10);
-      sp.alpha = 0;
-      this.fxLayer.addChild(sp);
-      return { sp, offset: n * 17 };
-    });
+    const k0 = this.troopScale();
+    const count = 18;
+    const drift = 0.22;
+    const falls: Promise<void>[] = [];
+    for (let i = 0; i < count; i++) {
+      const delay = (i / count) * ms * 0.7 + Math.random() * 90;
+      const land = { x: keep.x + (Math.random() - 0.5) * w * 2.6, y: keep.y - 20 + Math.random() * (base.y - keep.y + 10) };
+      const top = -40 - Math.random() * 80;
+      const from = { x: land.x - (land.y - top) * drift, y: top };
+      const size = (46 + Math.random() * 36) * k0;
+      const flight = 520 + Math.random() * 260;
+      const offset = Math.floor(Math.random() * frames.length);
+      falls.push(
+        new Promise<void>((r) => setTimeout(r, delay)).then(() => {
+          const sp = new Sprite(frames[offset]);
+          sp.anchor.set(0.5, 0.78);
+          sp.scale.set(size / frames[0]!.height * 2);
+          sp.rotation = -Math.atan(drift);
+          this.fxLayer.addChild(sp);
+          return this.tweens
+            .run(flight, (t) => {
+              const e = t ** 1.5;
+              sp.texture = frames[(offset + Math.floor((t * flight * fps) / 1000)) % frames.length]!;
+              sp.position.set(from.x + (land.x - from.x) * e, from.y + (land.y - from.y) * e);
+            })
+            .then(() => {
+              sp.destroy();
+              this.burst(land.x, land.y, { count: 9, texture: 'ember', color: [0xffa040, 0xff6a20, 0xc77dff], speed: 2.4, gravity: 0.1, size: 8, life: 650 });
+              this.flare(land.x, land.y, 0xffa060, 90 * k0, 360, 0.7);
+            });
+        }),
+      );
+    }
+    return Promise.all(falls).then(() => undefined);
+  }
+
+  /**
+   * Cometa del Ocaso: the comet (a flipbook cut from Magne's video, its tail alive) dives
+   * from the sky onto `at` and resolves on impact. Null until loaded.
+   */
+  comet(from: PlayerId, to: PlayerId, at: { x: number; y: number }, ms = 720): Promise<void> | null {
+    const frames = this.spells['cometa-ocaso'];
+    if (!frames) return null;
+    const { fps } = SPELL_SHEETS['cometa-ocaso'];
+    const dir = to > from ? 1 : -1;
+    const start = { x: at.x - dir * 520, y: -120 };
+    const dx = at.x - start.x;
+    const dy = at.y - start.y;
+    const ang = Math.atan2(dy, Math.abs(dx)) - COMET.angle;
+    const k = (300 * this.troopScale()) / frames[0]!.width;
+    const sp = new Sprite(frames[0]);
+    sp.anchor.set(COMET.head.x, COMET.head.y);
+    sp.scale.set(k * dir, k);
+    sp.rotation = dir > 0 ? ang : -ang;
+    this.fxLayer.addChild(sp);
+    let tick = 0;
     return this.tweens
       .run(ms, (t) => {
-        const f = Math.floor((t * ms * fps) / 1000);
-        const fade = Math.min(1, t / 0.15, (1 - t) / 0.2);
-        for (const { sp, offset } of layers) {
-          sp.texture = frames[(f + offset) % frames.length]!;
-          sp.alpha = Math.max(0, fade) * 0.9;
-        }
+        const e = t ** 1.35;
+        const x = start.x + dx * e;
+        const y = start.y + dy * e;
+        sp.texture = frames[Math.floor((t * ms * fps) / 1000) % frames.length]!;
+        sp.position.set(x, y);
+        if (tick++ % 2 === 0) this.burst(x, y, { count: 2, texture: 'spark', color: [0x7fe0ff, 0xc77dff], speed: 1, gravity: 0.03, size: 7, life: 500 });
       })
-      .then(() => layers.forEach(({ sp }) => sp.destroy()));
+      .then(() => {
+        sp.destroy();
+      });
   }
 
   moonfall(player: PlayerId, ms = 900): Promise<void> {

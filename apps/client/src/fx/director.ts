@@ -355,6 +355,11 @@ function troopAttack(e: Damage, ctx: FxContext, at: Point): Promise<void> | null
       audio.sample('catapulta', { pan: src, gain: 0.7, delay: ms(380) });
       return play.launch.then((p) => field.missile(p, at, 'stone', ms(760), Math.min(320, Math.abs(at.x - p.x) * 0.45)));
     }
+    case 'cometa-del-ocaso': {
+      const fall = field.comet(from, to, at, ms(720));
+      if (fall) audio.sample('cometa', { pan: dst, gain: 1.2 });
+      return fall;
+    }
     default:
       return null;
   }
@@ -712,10 +717,10 @@ export const fx = {
     const at = field.anchor(side, 'keep');
     const p = pan(ctx, seat);
     if (kind === 'burn') {
-      const rain = currentCard === 'lluvia-de-ascuas' && !settings.get().reducedMotion ? field.emberRain(side, ms(1800)) : null;
+      const rain = currentCard === 'lluvia-de-ascuas' && !settings.get().reducedMotion ? field.emberRain(side, ms(1600)) : null;
       if (rain) {
         audio.sample('lluvia-ascuas', { pan: p, gain: 1.4 });
-        await wait(ms(700));
+        await wait(ms(900));
       }
       audio.play('burn', 0.5, { pan: p });
       // The castle catches fire where it stands.
