@@ -21,7 +21,8 @@ export interface DeckRules {
 export const DECK_RULES: DeckRules = Object.freeze({
   minCards: 40,
   maxCards: 60,
-  maxCopies: Object.freeze({ comun: 5, rara: 5, epica: 5, legendaria: 5 }),
+  // Divine cards never go in a deck: their owner always carries one copy on top of it.
+  maxCopies: Object.freeze({ comun: 5, rara: 5, epica: 5, legendaria: 5, divina: 0 }),
 });
 
 export type DeckProblem =

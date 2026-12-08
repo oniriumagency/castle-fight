@@ -27,7 +27,7 @@ describe('deck rules', () => {
   });
 
   it('checks against other limits when given', () => {
-    const rules = { minCards: 10, maxCards: 20, maxCopies: { comun: 2, rara: 1, epica: 1, legendaria: 1 } };
+    const rules = { minCards: 10, maxCards: 20, maxCopies: { comun: 2, rara: 1, epica: 1, legendaria: 1, divina: 0 } };
     expect(deckProblems(['escaramuza', 'escaramuza', 'escaramuza'], rules)).toEqual([
       { code: 'tooFewCards', count: 3, min: 10 },
       { code: 'tooManyCopies', cardId: 'escaramuza', count: 3, max: 2 },
