@@ -1,4 +1,4 @@
-import { Application, Assets, Container, Graphics, Rectangle, Sprite, Texture, TilingSprite } from 'pixi.js';
+import { Application, Assets, Container, Graphics, MeshRope, Point, Rectangle, Sprite, Texture, TilingSprite } from 'pixi.js';
 import { DEFAULT_RULES, type PlayerId, type Resource } from '@cardcraft-castles/engine';
 import { consoleBrowser, density, effectsLow, particleBudget, reportSlowFrames } from '../app/quality';
 import { settings } from '../app/settings';
@@ -328,29 +328,6 @@ async function loadCatapult(): Promise<CatapultKit | null> {
   }
 }
 
-/** Spell pieces filmed on black (arcane cards), turned opaque (alpha from brightness, `negro-a-alfa.py`). */
-const SPELL_SHEETS = {
-  /** One falling ember of Lluvia de Ascuas, flame up, looping. */
-  ascua: { frames: 49, cols: 25, fps: 24 },
-  /** Cometa del Ocaso followed frame by frame, its head held still; it flies down at COMET.angle. */
-  'cometa-ocaso': { frames: 64, cols: 12, fps: 24 },
-} as const;
-const COMET = { head: { x: 280 / 322, y: 147 / 182 }, angle: 0.4636 };
-export type SpellSheetName = keyof typeof SPELL_SHEETS;
-
-async function loadSpellSheet(name: SpellSheetName): Promise<Texture[] | null> {
-  const { frames, cols } = SPELL_SHEETS[name];
-  try {
-    const sheet = await Assets.load<Texture>(spriteUrl(name));
-    if (!sheet?.width) return null;
-    const w = sheet.width / cols;
-    const h = sheet.height / Math.ceil(frames / cols);
-    return Array.from({ length: frames }, (_, i) => new Texture({ source: sheet.source, frame: new Rectangle((i % cols) * w, Math.floor(i / cols) * h, w, h) }));
-  } catch {
-    return null;
-  }
-}
-
 /** One troop on the field: its body and its clothes in the flag colour, standing on its feet. */
 interface Actor {
   show(frame: number, x: number, y: number, alpha?: number): void;
@@ -484,7 +461,7 @@ export class Battlefield {
   /** Troops of the attack cards, once loaded (until then those cards fall back to their projectiles). */
   private units: Partial<Record<UnitSheetName, UnitSheet>> = {};
   private catapultKit: CatapultKit | null = null;
-  private spells: Partial<Record<SpellSheetName, Texture[]>> = {};
+  private ribbons = new Map<number, Texture>();
 
   constructor(private readonly app: Application) {
     this.tweens = new Tweens(app.ticker);
@@ -501,11 +478,6 @@ export class Battlefield {
         });
       }
       void loadCatapult().then((kit) => (this.catapultKit = kit));
-      for (const name of Object.keys(SPELL_SHEETS) as SpellSheetName[]) {
-        void loadSpellSheet(name).then((frames) => {
-          if (frames) this.spells[name] = frames;
-        });
-      }
     }, 2500);
     this.textures = {
       glow: particleTexture(),
@@ -2364,85 +2336,196 @@ export class Battlefield {
   }
 
   /** A crescent moon glides down onto the keep and bursts into silver light (Égida Lunar). Resolves on landing. */
+  /** A soft ribbon for the fire trails: opaque at the head (u = 0), fading to the tail, soft at the edges. */
+  private ribbon(height: number): Texture {
+    const key = Math.max(4, Math.round(height));
+    const cached = this.ribbons.get(key);
+    if (cached) return cached;
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = key;
+    const g = c.getContext('2d')!;
+    const img = g.createImageData(c.width, c.height);
+    for (let y = 0; y < c.height; y++) {
+      const v = Math.abs((y + 0.5) / c.height - 0.5) * 2;
+      for (let x = 0; x < c.width; x++) {
+        const u = x / (c.width - 1);
+        // A comet's flame: narrow at the head, flaring wide behind it, torn into tongues at the edge.
+        const tongues = 0.12 * Math.sin(u * 31 + v * 3) + 0.08 * Math.sin(u * 57 - v * 5);
+        const half = Math.min(1, 0.35 + Math.sqrt(u) * 0.9) + tongues;
+        const edge = Math.max(0, Math.min(1, (half - v) / 0.35));
+        const a = edge * Math.pow(1 - u, 1.2) * Math.min(1, u * 14 + 0.6);
+        const i = (y * c.width + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+        img.data[i + 3] = Math.round(Math.min(1, a * 1.2) * 255);
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const tex = Texture.from(c);
+    this.ribbons.set(key, tex);
+    return tex;
+  }
+
   /**
-   * Lluvia de Ascuas: embers fall one by one over a castle, each a looping flipbook
-   * (cut from Magne's video), and burst in sparks where they land. Null until loaded.
+   * A ball of living fire flying from `start` to `end`, built in layers like card-game VFX:
+   * ribbons of flame that ripple behind it, a hot core with a halo, crackling arcs, sparks,
+   * embers and smoke shed along the way. Resolves on arrival.
    */
-  emberRain(player: PlayerId, ms = 1600): Promise<void> | null {
-    const frames = this.spells.ascua;
-    if (!frames) return null;
-    const { fps } = SPELL_SHEETS.ascua;
+  private fireball(start: { x: number; y: number }, end: { x: number; y: number }, ms: number, o: {
+    size: number;
+    tail: number;
+    /** Ribbon colours from the outside in, the last is the core. */
+    flame: number[];
+    halo: number;
+    sparks: number[];
+    smoke: number;
+    arcs?: number;
+    accel?: number;
+  }): Promise<void> {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const ux = dx / len;
+    const uy = dy / len;
+    const back = Math.atan2(-uy, -ux);
+    const N = 22;
+    const ropes = o.flame.map((color, li) => {
+      const inner = li / Math.max(1, o.flame.length - 1);
+      const width = o.size * (3.4 - inner * 2.6);
+      const points = Array.from({ length: N }, () => new Point(start.x, start.y));
+      const rope = new MeshRope({ texture: this.ribbon(width), points, textureScale: 0 });
+      rope.tint = color;
+      // The outer flames are painted (they hide what is behind), only the hot core glows.
+      rope.blendMode = inner < 0.6 ? 'normal' : 'add';
+      rope.alpha = inner < 0.6 ? 0.95 : 0.9;
+      this.fxLayer.addChild(rope);
+      return { rope, points, length: o.tail * (1 - inner * 0.45), amp: o.size * (0.5 - inner * 0.3), phase: Math.random() * 6, speed: 0.018 + inner * 0.012, freq: 1.6 + inner };
+    });
+    const halo = new Sprite(this.textures.glow);
+    const core = new Sprite(this.textures.glow);
+    for (const s of [halo, core]) {
+      s.anchor.set(0.5);
+      s.blendMode = 'add';
+      this.fxLayer.addChild(s);
+    }
+    halo.tint = o.halo;
+    core.tint = 0xffffff;
+    const arcs = new Graphics();
+    arcs.blendMode = 'add';
+    this.fxLayer.addChild(arcs);
+    const born = performance.now();
+    let frame = 0;
+    return this.tweens
+      .run(ms, (t) => {
+        frame++;
+        const e = Math.pow(t, o.accel ?? 1.3);
+        const x = start.x + dx * e;
+        const y = start.y + dy * e;
+        const now = performance.now() - born;
+        const grow = Math.min(1, t / 0.18);
+        for (const r of ropes) {
+          for (let i = 0; i < N; i++) {
+            const s = i / (N - 1);
+            const d = s * r.length * grow;
+            const wave = Math.sin(now * r.speed - s * r.freq * Math.PI * 2 + r.phase) * r.amp * s + Math.sin(now * r.speed * 2.3 - s * 11 + r.phase) * r.amp * 0.35 * s;
+            r.points[i]!.set(x - ux * d - uy * wave, y - uy * d + ux * wave);
+          }
+        }
+        const pulse = 1 + Math.sin(now * 0.05) * 0.08 + (Math.random() - 0.5) * 0.12;
+        halo.position.set(x, y);
+        halo.scale.set(((o.size * 5) / 32) * pulse);
+        halo.alpha = 0.4;
+        core.position.set(x, y);
+        core.scale.set(((o.size * 2) / 32) * pulse);
+        if (o.arcs && frame % 3 === 0) {
+          arcs.clear();
+          for (let a = 0; a < o.arcs; a++) {
+            let ang = Math.random() * Math.PI * 2;
+            let px = x;
+            let py = y;
+            arcs.moveTo(px, py);
+            for (let j = 0; j < 4; j++) {
+              ang += (Math.random() - 0.5) * 1.2;
+              const step = o.size * (0.25 + Math.random() * 0.25);
+              px += Math.cos(ang) * step;
+              py += Math.sin(ang) * step;
+              arcs.lineTo(px, py);
+            }
+          }
+          arcs.stroke({ color: 0xbff8ff, width: Math.max(1.2, o.size * 0.05), alpha: 0.9 });
+        }
+        this.burst(x, y, { count: 2, texture: 'spark', ramp: o.sparks, angle: back, spread: 1.1, speed: 2.6, drag: 0.94, gravity: 0.04, size: o.size * 0.22, life: 520, area: { w: o.size * 0.5, h: o.size * 0.5 } });
+        if (frame % 2 === 0) this.burst(x, y, { count: 1, texture: 'ember', color: [0xffa040, 0xff7a30], angle: back, spread: 0.7, speed: 1.6, gravity: 0.06, size: o.size * 0.16, life: 700, flicker: 0.5 });
+        if (frame % 3 === 0) {
+          const tail = ropes[0]!.points[Math.floor(N * 0.55)]!;
+          this.burst(tail.x, tail.y, { count: 1, texture: 'smoke', blend: 'normal', color: o.smoke, alpha: 0.35, grow: 1.025, size: o.size * 0.9, life: 900, speed: 0.3, gravity: -0.01, fadeIn: 0.2 });
+        }
+      })
+      .then(() => {
+        for (const r of ropes) r.rope.destroy();
+        halo.destroy();
+        core.destroy();
+        arcs.destroy();
+      });
+  }
+
+  /** Lluvia de Ascuas: violet fireballs with orange hearts rain over a castle and splash in sparks. */
+  emberRain(player: PlayerId, ms = 1600): Promise<void> {
     const keep = this.anchor(player, 'keep');
     const base = this.anchor(player, 'base');
     const w = Math.max(60, this.castles[player].keepWidth);
-    const k0 = this.troopScale();
-    const count = 18;
-    const drift = 0.22;
+    const k = this.troopScale();
+    const count = 12;
     const falls: Promise<void>[] = [];
     for (let i = 0; i < count; i++) {
-      const delay = (i / count) * ms * 0.7 + Math.random() * 90;
-      const land = { x: keep.x + (Math.random() - 0.5) * w * 2.6, y: keep.y - 20 + Math.random() * (base.y - keep.y + 10) };
-      const top = -40 - Math.random() * 80;
-      const from = { x: land.x - (land.y - top) * drift, y: top };
-      const size = (46 + Math.random() * 36) * k0;
-      const flight = 520 + Math.random() * 260;
-      const offset = Math.floor(Math.random() * frames.length);
+      const delay = (i / count) * ms * 0.65 + Math.random() * 80;
+      const land = { x: keep.x + (Math.random() - 0.5) * w * 2.4, y: keep.y - 10 + Math.random() * (base.y - keep.y) };
+      const top = -30 - Math.random() * 60;
+      const from = { x: land.x - (land.y - top) * 0.3, y: top };
+      const size = (13 + Math.random() * 9) * k;
       falls.push(
-        new Promise<void>((r) => setTimeout(r, delay)).then(() => {
-          const sp = new Sprite(frames[offset]);
-          sp.anchor.set(0.5, 0.78);
-          sp.scale.set(size / frames[0]!.height * 2);
-          sp.rotation = -Math.atan(drift);
-          this.fxLayer.addChild(sp);
-          return this.tweens
-            .run(flight, (t) => {
-              const e = t ** 1.5;
-              sp.texture = frames[(offset + Math.floor((t * flight * fps) / 1000)) % frames.length]!;
-              sp.position.set(from.x + (land.x - from.x) * e, from.y + (land.y - from.y) * e);
-            })
-            .then(() => {
-              sp.destroy();
-              this.burst(land.x, land.y, { count: 9, texture: 'ember', color: [0xffa040, 0xff6a20, 0xc77dff], speed: 2.4, gravity: 0.1, size: 8, life: 650 });
-              this.flare(land.x, land.y, 0xffa060, 90 * k0, 360, 0.7);
-            });
-        }),
+        new Promise<void>((r) => setTimeout(r, delay))
+          .then(() =>
+            this.fireball(from, land, 560 + Math.random() * 240, {
+              size,
+              tail: size * 6,
+              flame: [0x4a1c8a, 0x9a3fe8, 0xff7a2a, 0xffd27a],
+              halo: 0xff7a40,
+              sparks: [0xffe0a0, 0xff8a3a, 0xa04fff],
+              smoke: 0x2a1840,
+              accel: 1.5,
+            }),
+          )
+          .then(() => {
+            this.burst(land.x, land.y, { count: 10, texture: 'ember', ramp: [0xffe0a0, 0xff8a3a, 0xa04fff], speed: 2.6, angle: -Math.PI / 2, spread: 1.4, gravity: 0.12, size: size * 0.7, life: 650 });
+            this.flare(land.x, land.y, 0xff9a50, size * 9, 320, 0.75);
+          }),
       );
     }
     return Promise.all(falls).then(() => undefined);
   }
 
-  /**
-   * Cometa del Ocaso: the comet (a flipbook cut from Magne's video, its tail alive) dives
-   * from the sky onto `at` and resolves on impact. Null until loaded.
-   */
-  comet(from: PlayerId, to: PlayerId, at: { x: number; y: number }, ms = 720): Promise<void> | null {
-    const frames = this.spells['cometa-ocaso'];
-    if (!frames) return null;
-    const { fps } = SPELL_SHEETS['cometa-ocaso'];
+  /** Cometa del Ocaso: a blue-violet comet with crackling head dives onto `at` and bursts there. */
+  comet(from: PlayerId, to: PlayerId, at: { x: number; y: number }, ms = 820): Promise<void> {
     const dir = to > from ? 1 : -1;
-    const start = { x: at.x - dir * 520, y: -120 };
-    const dx = at.x - start.x;
-    const dy = at.y - start.y;
-    const ang = Math.atan2(dy, Math.abs(dx)) - COMET.angle;
-    const k = (300 * this.troopScale()) / frames[0]!.width;
-    const sp = new Sprite(frames[0]);
-    sp.anchor.set(COMET.head.x, COMET.head.y);
-    sp.scale.set(k * dir, k);
-    sp.rotation = dir > 0 ? ang : -ang;
-    this.fxLayer.addChild(sp);
-    let tick = 0;
-    return this.tweens
-      .run(ms, (t) => {
-        const e = t ** 1.35;
-        const x = start.x + dx * e;
-        const y = start.y + dy * e;
-        sp.texture = frames[Math.floor((t * ms * fps) / 1000) % frames.length]!;
-        sp.position.set(x, y);
-        if (tick++ % 2 === 0) this.burst(x, y, { count: 2, texture: 'spark', color: [0x7fe0ff, 0xc77dff], speed: 1, gravity: 0.03, size: 7, life: 500 });
-      })
-      .then(() => {
-        sp.destroy();
-      });
+    const k = this.troopScale();
+    const start = { x: at.x - dir * 560, y: -120 };
+    return this.fireball(start, at, ms, {
+      size: 40 * k,
+      tail: 320 * k,
+      flame: [0x2a1470, 0x6a34e0, 0x9a6bff, 0x4fd8ff, 0xe8fdff],
+      halo: 0x6fd8ff,
+      sparks: [0xffffff, 0x7fe8ff, 0xa06bff],
+      smoke: 0x1c1440,
+      arcs: 3,
+      accel: 1.4,
+    }).then(() => {
+      this.flare(at.x, at.y, 0xbff8ff, 320 * k, 520, 1);
+      this.ring(at.x, at.y, 0x8a6bff, 200 * k, 600, 0.9);
+      this.burst(at.x, at.y, { count: 34, texture: 'spark', ramp: [0xffffff, 0x7fe8ff, 0x8a4dff], speed: 6, drag: 0.92, gravity: 0.05, size: 10 * k, life: 800 });
+      this.burst(at.x, at.y, { count: 14, texture: 'smoke', blend: 'normal', color: 0x2a1c58, alpha: 0.55, grow: 1.03, speed: 1.6, size: 40 * k, life: 1300, gravity: -0.02 });
+      this.shake(9);
+    });
   }
 
   moonfall(player: PlayerId, ms = 900): Promise<void> {

@@ -356,9 +356,8 @@ function troopAttack(e: Damage, ctx: FxContext, at: Point): Promise<void> | null
       return play.launch.then((p) => field.missile(p, at, 'stone', ms(760), Math.min(320, Math.abs(at.x - p.x) * 0.45)));
     }
     case 'cometa-del-ocaso': {
-      const fall = field.comet(from, to, at, ms(720));
-      if (fall) audio.sample('cometa', { pan: dst, gain: 1.2 });
-      return fall;
+      audio.sample('cometa', { pan: dst, gain: 1.2 });
+      return field.comet(from, to, at, ms(820));
     }
     default:
       return null;
