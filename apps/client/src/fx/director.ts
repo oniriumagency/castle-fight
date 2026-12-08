@@ -109,6 +109,8 @@ const GAIN_LOOK: Record<string, { from: 'ground' | 'sky'; transmute?: boolean }>
 
 /** Tunic colour of each trade's worker (Motín). */
 const TUNIC: Record<Resource, string> = { piedra: '#c98a3a', acero: '#7d8a9a', mana: '#3f7fc0' };
+/** The worker of each resource's trade (Motín). */
+const WORKER = { piedra: 'cantero', acero: 'herrero', mana: 'arcanista' } as const;
 
 /** Pieces to show for a loss: one per 1-2 points, at least one of each resource lost, at most 5 each. */
 function piecesFor(delta: Partial<Record<Resource, number>>): Resource[] {
@@ -401,8 +403,9 @@ export const fx = {
     audio.play('mutiny', 0.5, { pan: pan(ctx, seat) });
     let step = 0;
     const where = pan(ctx, seat);
-    return ctx.field.runaway(ctx.side(seat), TUNIC[res], ms(1500), () => {
-      audio.sample(FOOTSTEPS[step++ % FOOTSTEPS.length]!, { pan: where, gain: 0.55, rate: 0.96 + Math.random() * 0.08 });
+    const steps = FOOTSTEPS[WORKER[res]];
+    return ctx.field.runaway(ctx.side(seat), res, TUNIC[res], ms(1500), () => {
+      audio.sample(steps[step++ % steps.length]!, { pan: where, gain: 0.55, rate: 0.96 + Math.random() * 0.08 });
     });
   },
 

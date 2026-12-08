@@ -24,8 +24,12 @@ export type { MusicTrack } from './sound/music';
 const INTENSITY_BUCKETS = [0.2, 0.55, 0.9];
 const MAX_VOICES = 28;
 /** Recorded sounds in `public/sfx/`, loaded with the warm-up. */
-export const FOOTSTEPS = ['paso-1', 'paso-2', 'paso-3', 'paso-4'];
-const SAMPLES = [...FOOTSTEPS];
+export const FOOTSTEPS: Record<'cantero' | 'herrero' | 'arcanista', string[]> = {
+  cantero: [1, 2, 3, 4].map((i) => `paso-cantero-${i}`),
+  herrero: [1, 2, 3, 4].map((i) => `paso-herrero-${i}`),
+  arcanista: [1, 2, 3, 4].map((i) => `paso-arcanista-${i}`),
+};
+const SAMPLES = Object.values(FOOTSTEPS).flat();
 
 export interface PlayOptions {
   /** -1 (left) .. 1 (right): which castle the sound comes from. */

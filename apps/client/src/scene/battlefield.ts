@@ -188,23 +188,32 @@ function isDefaultMood(mood: SkyMood): boolean {
  * frames, and a second sheet with only the clothes, in grey, to tint with the
  * castle's flag colour.
  */
-const RUNNER = { body: 'sprites/cantero-carrera.webp', cloth: 'sprites/cantero-carrera-ropa.webp', frames: 24, fps: 24, steps: [10, 22] };
+const RUNNERS: Record<Resource, { name: string; steps: number[] }> = {
+  piedra: { name: 'cantero', steps: [10, 22] },
+  acero: { name: 'herrero', steps: [1, 13] },
+  mana: { name: 'arcanista', steps: [5, 17] },
+};
+const RUN_FRAMES = 24;
+const RUN_FPS = 24;
 
 interface RunnerSheet {
   body: Texture[];
   cloth: Texture[];
+  /** Frames of the cycle where a foot lands. */
+  steps: number[];
 }
 
-async function loadRunner(): Promise<RunnerSheet | null> {
-  const url = (path: string): string => `${import.meta.env.BASE_URL}${path}`;
+async function loadRunner(res: Resource): Promise<RunnerSheet | null> {
+  const { name, steps } = RUNNERS[res];
+  const url = (file: string): string => `${import.meta.env.BASE_URL}sprites/${file}.webp`;
   try {
-    const [body, cloth] = await Promise.all([Assets.load<Texture>(url(RUNNER.body)), Assets.load<Texture>(url(RUNNER.cloth))]);
+    const [body, cloth] = await Promise.all([Assets.load<Texture>(url(`${name}-carrera`)), Assets.load<Texture>(url(`${name}-carrera-ropa`))]);
     if (!body?.width || !cloth?.width) return null;
     const cut = (sheet: Texture): Texture[] => {
-      const w = sheet.width / RUNNER.frames;
-      return Array.from({ length: RUNNER.frames }, (_, i) => new Texture({ source: sheet.source, frame: new Rectangle(i * w, 0, w, sheet.height) }));
+      const w = sheet.width / RUN_FRAMES;
+      return Array.from({ length: RUN_FRAMES }, (_, i) => new Texture({ source: sheet.source, frame: new Rectangle(i * w, 0, w, sheet.height) }));
     };
-    return { body: cut(body), cloth: cut(cloth) };
+    return { body: cut(body), cloth: cut(cloth), steps };
   } catch {
     return null;
   }
@@ -330,12 +339,16 @@ export class Battlefield {
     { keep: 30, wall: 10 },
   ];
 
-  /** The worker's run cycle, once loaded (until then Motín draws a silhouette). */
-  private runner: RunnerSheet | null = null;
+  /** Each worker's run cycle, once loaded (until then Motín draws a silhouette). */
+  private runners: Partial<Record<Resource, RunnerSheet>> = {};
 
   constructor(private readonly app: Application) {
     this.tweens = new Tweens(app.ticker);
-    void loadRunner().then((sheet) => (this.runner = sheet));
+    for (const res of Object.keys(RUNNERS) as Resource[]) {
+      void loadRunner(res).then((sheet) => {
+        if (sheet) this.runners[res] = sheet;
+      });
+    }
     this.textures = {
       glow: particleTexture(),
       rubble: rubbleTexture(),
@@ -1504,15 +1517,15 @@ export class Battlefield {
 
   /**
    * Mutiny: a worker storms out of the castle gate and runs off the field,
-   * kicking up dust, in clothes of the castle's flag colour. `tunic`: the
-   * colour of their trade, for the drawn silhouette while the sprite loads.
-   * `onStep` is called on each footfall.
+   * kicking up dust, in clothes of the castle's flag colour: the worker of
+   * that resource's trade. `tunic`: the trade's colour, for the drawn
+   * silhouette while the sprite loads. `onStep` is called on each footfall.
    */
-  runaway(player: PlayerId, tunic: string, ms = 1500, onStep?: () => void): Promise<void> {
+  runaway(player: PlayerId, trade: Resource, tunic: string, ms = 1500, onStep?: () => void): Promise<void> {
     const base = this.anchor(player, 'base');
     // Out of the gate and off across the open field, where the grass shows them clearly.
     const dir = player === 1 ? -1 : 1;
-    const runner = this.runner;
+    const runner = this.runners[trade] ?? null;
     const sprite = this.takeSprite(runner ? runner.body[0]! : this.workerTexture(tunic));
     if (!sprite) return Promise.resolve();
     const cloth = runner ? this.takeSprite(runner.cloth[0]!) : null;
@@ -1541,10 +1554,10 @@ export class Battlefield {
           const alpha = t > 0.8 ? (1 - t) / 0.2 : 1;
           if (runner) {
             // The run cycle carries its own stride and bob.
-            const n = Math.floor(((t * ms) / 1000) * RUNNER.fps);
-            const f = n % RUNNER.frames;
+            const n = Math.floor(((t * ms) / 1000) * RUN_FPS);
+            const f = n % RUN_FRAMES;
             if (n !== lastFrame) {
-              if (RUNNER.steps.includes(f) && lastFrame >= 0) onStep?.();
+              if (runner.steps.includes(f) && lastFrame >= 0) onStep?.();
               lastFrame = n;
               sprite.texture = runner.body[f]!;
               if (cloth) cloth.texture = runner.cloth[f]!;
