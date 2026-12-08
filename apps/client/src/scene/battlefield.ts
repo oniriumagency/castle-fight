@@ -281,6 +281,7 @@ const UNIT_SHEETS = {
   'zapador-pico': { frames: 59, cols: 31 },
   'arquero-salva': { frames: 78, cols: 32 },
   'ballestero-disparo': { frames: 33, cols: 21 },
+  'balista-disparo': { frames: 48, cols: 17 },
 } as const;
 export type UnitSheetName = keyof typeof UNIT_SHEETS;
 
@@ -1923,11 +1924,11 @@ export class Battlefield {
   }
 
   /** A painted missile: an arrow, a black bolt, a javelin or the catapult's stone. */
-  private missileTexture(kind: 'arrow' | 'bolt' | 'javelin'): Texture {
-    const shaft = kind === 'bolt' ? '#1e1b1f' : '#7a5634';
-    const head = kind === 'bolt' ? '#2b2a30' : '#c9ccd2';
-    const len = kind === 'javelin' ? 120 : kind === 'bolt' ? 70 : 90;
-    const fletch = kind === 'javelin' ? '' : `<path d="M4 9 L18 12 L4 15 Z" fill="${kind === 'bolt' ? '#3a3440' : '#e8e2d0'}"/>`;
+  private missileTexture(kind: 'arrow' | 'bolt' | 'javelin' | 'spear'): Texture {
+    const shaft = kind === 'bolt' ? '#1e1b1f' : kind === 'spear' ? '#4a3524' : '#7a5634';
+    const head = kind === 'bolt' ? '#2b2a30' : kind === 'spear' ? '#8e949c' : '#c9ccd2';
+    const len = kind === 'javelin' || kind === 'spear' ? 120 : kind === 'bolt' ? 70 : 90;
+    const fletch = kind === 'javelin' ? '' : `<path d="M4 9 L18 12 L4 15 Z" fill="${kind === 'bolt' || kind === 'spear' ? '#3a3440' : '#e8e2d0'}"/>`;
     return svgTexture(
       `<svg xmlns="http://www.w3.org/2000/svg" width="${len * 2}" height="48" viewBox="0 0 ${len} 24">` +
         `<rect x="6" y="11" width="${len - 20}" height="2.2" rx="1" fill="${shaft}"/>` +
@@ -1943,11 +1944,11 @@ export class Battlefield {
    * Flies a missile on an arc from `from` to `to` (`lift` px above the
    * straight line at mid-flight), turned along its path. Resolves on landing.
    */
-  missile(from: { x: number; y: number }, to: { x: number; y: number }, kind: 'arrow' | 'bolt' | 'javelin' | 'stone', ms: number, lift: number): Promise<void> {
+  missile(from: { x: number; y: number }, to: { x: number; y: number }, kind: 'arrow' | 'bolt' | 'javelin' | 'spear' | 'stone', ms: number, lift: number): Promise<void> {
     const texture = kind === 'stone' ? this.catapultKit?.stone ?? this.textures.rubble : this.missileTexture(kind);
     const sprite = new Sprite(texture);
     sprite.anchor.set(kind === 'stone' ? 0.5 : 0.85, 0.5);
-    const size = (kind === 'stone' ? 30 : kind === 'javelin' ? 58 : kind === 'bolt' ? 40 : 44) * this.troopScale();
+    const size = (kind === 'stone' ? 30 : kind === 'spear' ? 86 : kind === 'javelin' ? 58 : kind === 'bolt' ? 40 : 44) * this.troopScale();
     const k = size / Math.max(1, texture.width);
     sprite.scale.set(k);
     this.fxLayer.addChild(sprite);

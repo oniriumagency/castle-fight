@@ -355,6 +355,15 @@ function troopAttack(e: Damage, ctx: FxContext, at: Point): Promise<void> | null
       audio.sample('catapulta', { pan: src, gain: 0.7, delay: ms(380) });
       return play.launch.then((p) => field.missile(p, at, 'stone', ms(760), Math.min(320, Math.abs(at.x - p.x) * 0.45)));
     }
+    case 'balista-de-asedio': {
+      const play = field.shooter(from, to, 'balista-disparo', { height: 124, fps: 24, releases: [24], tip: { x: 0.96, y: 0.18 } });
+      if (!play) return null;
+      return play.shots[0]!.then((p) => {
+        audio.sample('balista', { pan: src, gain: 0.8 });
+        field.shake(4);
+        return field.missile(p, at, 'spear', ms(300), Math.min(30, Math.abs(at.x - p.x) * 0.04));
+      });
+    }
     case 'cometa-del-ocaso': {
       audio.sample('cometa', { pan: dst, gain: 1.2 });
       return field.comet(from, to, at, ms(820));
@@ -493,7 +502,7 @@ export const fx = {
     const aimAt = e.kind === 'piercing' || e.wallLoss === 0 ? 'keep' : 'wall';
     let at = (e.blocked && field.domePoint(target, from)) || field.anchor(target, aimAt);
     // Saetas Negras shoot almost flat: the bolt goes through the Keep low down, not at its top.
-    if (!e.blocked && e.cause === 'card' && currentCard === 'saetas-negras') {
+    if (!e.blocked && e.cause === 'card' && (currentCard === 'saetas-negras' || currentCard === 'balista-de-asedio')) {
       const base = field.anchor(target, 'base');
       at = { x: at.x, y: base.y - (base.y - at.y) * 0.45 };
     }
