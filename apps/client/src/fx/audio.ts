@@ -23,6 +23,9 @@ export type { MusicTrack } from './sound/music';
 
 const INTENSITY_BUCKETS = [0.2, 0.55, 0.9];
 const MAX_VOICES = 28;
+/** Recorded sounds in `public/sfx/`, loaded with the warm-up. */
+export const FOOTSTEPS = ['paso-1', 'paso-2', 'paso-3', 'paso-4'];
+const SAMPLES = [...FOOTSTEPS];
 
 export interface PlayOptions {
   /** -1 (left) .. 1 (right): which castle the sound comes from. */
@@ -143,6 +146,7 @@ class AudioBus {
   private async warm(): Promise<void> {
     if (this.warmed) return;
     this.warmed = true;
+    for (const name of SAMPLES) void this.file(name);
     for (const cue of WARM_ORDER) {
       if (RECIPES[cue].scaled) for (const k of INTENSITY_BUCKETS) void this.buffer(cue, k);
       else void this.buffer(cue, 0.5);
@@ -214,6 +218,56 @@ class AudioBus {
         setTimeout(release, (recipe.len + 0.2) * 1000 + (opts.delay ?? 0));
       }
     });
+  }
+
+  /**
+   * Plays a recorded sound from `public/sfx/` (`name` without `.mp3`), such as
+   * a footstep. Loaded the first time it is asked for; that first time it is
+   * skipped rather than played late.
+   */
+  sample(name: string, opts: PlayOptions & { rate?: number } = {}): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.sfx || settings.get().muted) return;
+    const pending = this.file(name);
+    const requested = ctx.currentTime;
+    void pending.then((buffer) => {
+      if (!buffer || ctx.currentTime - requested > 0.1 || this.voices >= MAX_VOICES) return;
+      this.voices++;
+      const out = ctx.createGain();
+      out.gain.value = opts.gain ?? 1;
+      let node: AudioNode = out;
+      if (opts.pan && ctx.createStereoPanner) {
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = Math.max(-1, Math.min(1, opts.pan));
+        out.connect(panner);
+        node = panner;
+      }
+      node.connect(this.sfx!);
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.value = opts.rate ?? 1;
+      src.connect(out);
+      src.onended = () => {
+        this.voices = Math.max(0, this.voices - 1);
+        out.disconnect();
+      };
+      src.start(ctx.currentTime + (opts.delay ?? 0) / 1000);
+    });
+  }
+
+  /** A recorded sound from `public/sfx/`, fetched and decoded once. */
+  private file(name: string): Promise<AudioBuffer | null> {
+    const ctx = this.ctx!;
+    const key = `file:${name}`;
+    let pending = this.bank.get(key);
+    if (!pending) {
+      pending = fetch(`${import.meta.env.BASE_URL}sfx/${name}.mp3`)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.statusText))))
+        .then((data) => ctx.decodeAudioData(data))
+        .catch(() => null);
+      this.bank.set(key, pending);
+    }
+    return pending;
   }
 
   /** Switches the music track (crossfade). */

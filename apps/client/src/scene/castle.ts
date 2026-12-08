@@ -520,6 +520,11 @@ export class Castle extends Container {
     if (this.layoutValue) this.setLayout(this.layoutValue);
   }
 
+  /** The colour of the castle's flags. */
+  get banner(): number {
+    return this.bannerColor;
+  }
+
   setBanner(color: number): void {
     if (color === this.bannerColor) return;
     this.bannerColor = color;

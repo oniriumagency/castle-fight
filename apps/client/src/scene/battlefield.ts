@@ -182,6 +182,34 @@ function isDefaultMood(mood: SkyMood): boolean {
   return mood.top === DEFAULT_SKY.top && mood.middle === DEFAULT_SKY.middle;
 }
 
+/**
+ * A worker's run cycle (Motín), cut from a generated video by
+ * `animaciones-cartas/sprites/herramientas/video-a-sprite.py`: one row of
+ * frames, and a second sheet with only the clothes, in grey, to tint with the
+ * castle's flag colour.
+ */
+const RUNNER = { body: 'sprites/cantero-carrera.webp', cloth: 'sprites/cantero-carrera-ropa.webp', frames: 24, fps: 24, steps: [10, 22] };
+
+interface RunnerSheet {
+  body: Texture[];
+  cloth: Texture[];
+}
+
+async function loadRunner(): Promise<RunnerSheet | null> {
+  const url = (path: string): string => `${import.meta.env.BASE_URL}${path}`;
+  try {
+    const [body, cloth] = await Promise.all([Assets.load<Texture>(url(RUNNER.body)), Assets.load<Texture>(url(RUNNER.cloth))]);
+    if (!body?.width || !cloth?.width) return null;
+    const cut = (sheet: Texture): Texture[] => {
+      const w = sheet.width / RUNNER.frames;
+      return Array.from({ length: RUNNER.frames }, (_, i) => new Texture({ source: sheet.source, frame: new Rectangle(i * w, 0, w, sheet.height) }));
+    };
+    return { body: cut(body), cloth: cut(cloth) };
+  } catch {
+    return null;
+  }
+}
+
 async function loadArt(path: string): Promise<Texture | null> {
   try {
     const texture = await trackArt(Assets.load<Texture>({ src: artUrl(path), parser: 'loadTextures' }));
@@ -302,8 +330,12 @@ export class Battlefield {
     { keep: 30, wall: 10 },
   ];
 
+  /** The worker's run cycle, once loaded (until then Motín draws a silhouette). */
+  private runner: RunnerSheet | null = null;
+
   constructor(private readonly app: Application) {
     this.tweens = new Tweens(app.ticker);
+    void loadRunner().then((sheet) => (this.runner = sheet));
     this.textures = {
       glow: particleTexture(),
       rubble: rubbleTexture(),
@@ -1471,47 +1503,80 @@ export class Battlefield {
   }
 
   /**
-   * Mutiny: a worker storms out of the castle gate brandishing a torch and runs
-   * off the field, kicking up dust. `tunic`: the colour of their trade.
+   * Mutiny: a worker storms out of the castle gate and runs off the field,
+   * kicking up dust, in clothes of the castle's flag colour. `tunic`: the
+   * colour of their trade, for the drawn silhouette while the sprite loads.
+   * `onStep` is called on each footfall.
    */
-  runaway(player: PlayerId, tunic: string, ms = 1500): Promise<void> {
+  runaway(player: PlayerId, tunic: string, ms = 1500, onStep?: () => void): Promise<void> {
     const base = this.anchor(player, 'base');
     // Out of the gate and off across the open field, where the grass shows them clearly.
     const dir = player === 1 ? -1 : 1;
-    const sprite = this.takeSprite(this.workerTexture(tunic));
+    const runner = this.runner;
+    const sprite = this.takeSprite(runner ? runner.body[0]! : this.workerTexture(tunic));
     if (!sprite) return Promise.resolve();
-    sprite.blendMode = 'normal';
-    sprite.tint = 0xffffff;
-    const h = 42;
+    const cloth = runner ? this.takeSprite(runner.cloth[0]!) : null;
+    for (const s of [sprite, cloth]) {
+      if (!s) continue;
+      s.blendMode = 'normal';
+      s.tint = 0xffffff;
+    }
+    if (cloth) cloth.tint = this.castles[player]?.banner ?? 0xffffff;
+    const h = runner ? 46 : 42;
     const k = h / Math.max(1, sprite.texture.height || 128);
     const startX = base.x;
     const y0 = base.y + 8 - h / 2;
     const run = Math.min(380, this.width * 0.26);
-    this.flare(startX, y0, 0xff8a40, 120, 400, 0.6);
     this.burst(startX, base.y - 4, { count: 6, texture: 'smoke', color: 0xa89070, speed: 1.6, spread: Math.PI * 0.8, gravity: -0.01, size: 36, life: 900, alpha: 0.5 });
-    let frame = 0;
+    if (!runner) this.flare(startX, y0, 0xff8a40, 120, 400, 0.6);
+    let tick = 0;
+    let lastFrame = -1;
     return this.tweens
       .run(
         ms,
         (t) => {
-          frame++;
+          tick++;
           const x = startX + dir * run * t;
+          const grow = Math.min(1, t / 0.12);
+          const alpha = t > 0.8 ? (1 - t) / 0.2 : 1;
+          if (runner) {
+            // The run cycle carries its own stride and bob.
+            const n = Math.floor(((t * ms) / 1000) * RUNNER.fps);
+            const f = n % RUNNER.frames;
+            if (n !== lastFrame) {
+              if (RUNNER.steps.includes(f) && lastFrame >= 0) onStep?.();
+              lastFrame = n;
+              sprite.texture = runner.body[f]!;
+              if (cloth) cloth.texture = runner.cloth[f]!;
+            }
+            for (const s of [sprite, cloth]) {
+              if (!s) continue;
+              s.position.set(x, y0);
+              s.scale.set(k * grow * dir, k * grow);
+              s.rotation = 0;
+              s.alpha = alpha;
+            }
+            if (tick % 3 === 0) this.burst(x - dir * 6, base.y + 12, { count: 1, texture: 'smoke', color: 0xb8a080, speed: 0.8, angle: -Math.PI / 2 - dir * 1.1, spread: 0.6, gravity: -0.01, size: 20, life: 600, alpha: 0.4 * alpha });
+            return;
+          }
           const hop = Math.abs(Math.sin(t * Math.PI * 9)) * 7;
           const y = y0 - hop;
-          const grow = Math.min(1, t / 0.12);
           sprite.position.set(x, y);
           sprite.scale.set(k * grow * dir, k * grow);
           sprite.rotation = dir * (0.12 + Math.sin(t * Math.PI * 18) * 0.06);
-          sprite.alpha = t > 0.8 ? (1 - t) / 0.2 : 1;
+          sprite.alpha = alpha;
           // The torch held up and back, and dust at the heels.
           const torch = { x: x + dir * 11 * grow, y: y - 18 * grow };
-          this.burst(torch.x, torch.y, { count: 2, texture: 'flame', color: 0xffd060, colorTo: 0xff3a10, speed: 1.4, angle: -Math.PI / 2 - dir * 0.6, spread: 0.6, gravity: -0.05, size: 26, life: 420, alpha: sprite.alpha });
-          if (frame % 4 === 0) this.flare(torch.x, torch.y, 0xff9a40, 90, 260, 0.5 * sprite.alpha);
-          if (frame % 3 === 0) this.burst(x - dir * 8, base.y + 12, { count: 1, texture: 'smoke', color: 0xb8a080, speed: 0.8, angle: -Math.PI / 2 - dir * 1.1, spread: 0.6, gravity: -0.01, size: 22, life: 600, alpha: 0.45 * sprite.alpha });
+          this.burst(torch.x, torch.y, { count: 2, texture: 'flame', color: 0xffd060, colorTo: 0xff3a10, speed: 1.4, angle: -Math.PI / 2 - dir * 0.6, spread: 0.6, gravity: -0.05, size: 26, life: 420, alpha });
+          if (tick % 4 === 0) this.flare(torch.x, torch.y, 0xff9a40, 90, 260, 0.5 * alpha);
+          if (tick % 3 === 0) this.burst(x - dir * 8, base.y + 12, { count: 1, texture: 'smoke', color: 0xb8a080, speed: 0.8, angle: -Math.PI / 2 - dir * 1.1, spread: 0.6, gravity: -0.01, size: 22, life: 600, alpha: 0.45 * alpha });
         },
         ease.linear,
       )
-      .then(() => this.releaseSprite(sprite));
+      .then(() => {
+        this.releaseSprite(sprite);
+        if (cloth) this.releaseSprite(cloth);
+      });
   }
 
   /**

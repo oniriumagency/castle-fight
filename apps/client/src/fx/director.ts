@@ -4,7 +4,7 @@ import { animScale, settings } from '../app/settings';
 import { effectsLow } from '../app/quality';
 import type { Battlefield, ProjectileStyle } from '../scene/battlefield';
 import { heroColor, skyFor } from '../ui/theme';
-import { audio, type Cue } from './audio';
+import { audio, FOOTSTEPS, type Cue } from './audio';
 
 /**
  * VFX and sound director: what the battlefield and the speakers do for each
@@ -399,7 +399,11 @@ export const fx = {
   workerLost(seat: PlayerId, res: Resource, ctx: FxContext): Promise<void> | null {
     if (settings.get().reducedMotion || currentCard !== 'motin') return null;
     audio.play('mutiny', 0.5, { pan: pan(ctx, seat) });
-    return ctx.field.runaway(ctx.side(seat), TUNIC[res], ms(1500));
+    let step = 0;
+    const where = pan(ctx, seat);
+    return ctx.field.runaway(ctx.side(seat), TUNIC[res], ms(1500), () => {
+      audio.sample(FOOTSTEPS[step++ % FOOTSTEPS.length]!, { pan: where, gain: 0.55, rate: 0.96 + Math.random() * 0.08 });
+    });
   },
 
   /** Aliento de Escarcha, Prisión de Hielo: a breath of frost rolls from the caster to the target, once per card and target. */
