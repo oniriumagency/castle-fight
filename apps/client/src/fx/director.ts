@@ -712,6 +712,11 @@ export const fx = {
     const at = field.anchor(side, 'keep');
     const p = pan(ctx, seat);
     if (kind === 'burn') {
+      const rain = currentCard === 'lluvia-de-ascuas' && !settings.get().reducedMotion ? field.emberRain(side, ms(1800)) : null;
+      if (rain) {
+        audio.sample('lluvia-ascuas', { pan: p, gain: 1.4 });
+        await wait(ms(700));
+      }
       audio.play('burn', 0.5, { pan: p });
       // The castle catches fire where it stands.
       ignite(field, { x: at.x, y: at.y + 30 });

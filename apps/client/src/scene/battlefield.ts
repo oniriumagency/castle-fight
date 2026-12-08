@@ -328,6 +328,25 @@ async function loadCatapult(): Promise<CatapultKit | null> {
   }
 }
 
+/** Spell effects filmed on black (arcane cards), played as additive flipbooks. */
+const SPELL_SHEETS = {
+  'lluvia-ascuas': { frames: 48, cols: 14, fps: 24 },
+} as const;
+export type SpellSheetName = keyof typeof SPELL_SHEETS;
+
+async function loadSpellSheet(name: SpellSheetName): Promise<Texture[] | null> {
+  const { frames, cols } = SPELL_SHEETS[name];
+  try {
+    const sheet = await Assets.load<Texture>(spriteUrl(name));
+    if (!sheet?.width) return null;
+    const w = sheet.width / cols;
+    const h = sheet.height / Math.ceil(frames / cols);
+    return Array.from({ length: frames }, (_, i) => new Texture({ source: sheet.source, frame: new Rectangle((i % cols) * w, Math.floor(i / cols) * h, w, h) }));
+  } catch {
+    return null;
+  }
+}
+
 /** One troop on the field: its body and its clothes in the flag colour, standing on its feet. */
 interface Actor {
   show(frame: number, x: number, y: number, alpha?: number): void;
@@ -461,6 +480,7 @@ export class Battlefield {
   /** Troops of the attack cards, once loaded (until then those cards fall back to their projectiles). */
   private units: Partial<Record<UnitSheetName, UnitSheet>> = {};
   private catapultKit: CatapultKit | null = null;
+  private spells: Partial<Record<SpellSheetName, Texture[]>> = {};
 
   constructor(private readonly app: Application) {
     this.tweens = new Tweens(app.ticker);
@@ -477,6 +497,11 @@ export class Battlefield {
         });
       }
       void loadCatapult().then((kit) => (this.catapultKit = kit));
+      for (const name of Object.keys(SPELL_SHEETS) as SpellSheetName[]) {
+        void loadSpellSheet(name).then((frames) => {
+          if (frames) this.spells[name] = frames;
+        });
+      }
     }, 2500);
     this.textures = {
       glow: particleTexture(),
@@ -2335,6 +2360,40 @@ export class Battlefield {
   }
 
   /** A crescent moon glides down onto the keep and bursts into silver light (Égida Lunar). Resolves on landing. */
+  /**
+   * Lluvia de Ascuas: the filmed rain of violet embers falls over a castle. Null until loaded.
+   */
+  emberRain(player: PlayerId, ms = 1800): Promise<void> | null {
+    const frames = this.spells['lluvia-ascuas'];
+    if (!frames) return null;
+    const { fps } = SPELL_SHEETS['lluvia-ascuas'];
+    const keep = this.anchor(player, 'keep');
+    const base = this.anchor(player, 'base');
+    const w = Math.max(60, this.castles[player].keepWidth);
+    const height = Math.max(220, (base.y - 10) * 0.9);
+    const k = height / frames[0]!.height;
+    const layers = [0].map((n) => {
+      const sp = new Sprite(frames[0]);
+      sp.anchor.set(0.5, 1);
+      sp.blendMode = 'add';
+      sp.scale.set(k * (n ? -1 : 1), k);
+      sp.position.set(keep.x + w * 0.1, base.y + 10);
+      sp.alpha = 0;
+      this.fxLayer.addChild(sp);
+      return { sp, offset: n * 17 };
+    });
+    return this.tweens
+      .run(ms, (t) => {
+        const f = Math.floor((t * ms * fps) / 1000);
+        const fade = Math.min(1, t / 0.15, (1 - t) / 0.2);
+        for (const { sp, offset } of layers) {
+          sp.texture = frames[(f + offset) % frames.length]!;
+          sp.alpha = Math.max(0, fade) * 0.9;
+        }
+      })
+      .then(() => layers.forEach(({ sp }) => sp.destroy()));
+  }
+
   moonfall(player: PlayerId, ms = 900): Promise<void> {
     const keep = this.anchor(player, 'keep');
     const moon = this.takeSprite(
