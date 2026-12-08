@@ -391,6 +391,8 @@ export class Castle extends Container {
   private wallKey = '';
   private crackKey = '';
   private frozen = false;
+  /** How far the ice has formed, 0 to 1: it creeps in when frozen and melts away after. */
+  private frostT = 0;
   private hitColor = 0xffffff;
   /** Light of the sky and the battle event on the castle (a multiply tint). */
   private ambient = 0xffffff;
@@ -833,13 +835,26 @@ export class Castle extends Container {
       // Cooled and paled toward ice: part of each colour, part of its brightness, a lift of blue-white.
       this.frostFilter.matrix = [0.575, 0.148, 0.028, 0, 0.05, 0.09, 0.727, 0.033, 0, 0.09, 0.105, 0.207, 0.639, 0, 0.15, 0, 0, 0, 1, 0];
     }
+    if (on && this.frostFilter) this.frostFilter.alpha = Math.min(1, this.frostT * 1.4);
     this.applyFilters();
+    this.drawFrost();
+  }
+
+  /** Grows or melts the ice toward its state. */
+  private tickFrost(dt: number, calm: boolean): void {
+    const target = this.frozen ? 1 : 0;
+    if (this.frostT === target) return;
+    const step = calm ? 1 : dt / (this.frozen ? 700 : 1100);
+    this.frostT = this.frozen ? Math.min(1, this.frostT + step) : Math.max(0, this.frostT - step);
+    // The colour grade comes and goes with the ice.
+    if (this.frostFilter) this.frostFilter.alpha = Math.min(1, this.frostT * 1.4);
+    if (this.frostT === 0) this.applyFilters();
     this.drawFrost();
   }
 
   /** The castle's colour grades: frost and the radiance of an ultimate, as they are on. */
   private applyFilters(): void {
-    const list = [this.frozen ? this.frostFilter : null, this.radiance ? this.radianceFilter : null].filter((f): f is ColorMatrixFilter => !!f);
+    const list = [this.frozen || this.frostT > 0 ? this.frostFilter : null, this.radiance ? this.radianceFilter : null].filter((f): f is ColorMatrixFilter => !!f);
     this.filters = list.length ? list : [];
   }
 
@@ -914,6 +929,7 @@ export class Castle extends Container {
     }
     if (this.shieldCharges > 0) this.tickShield(dt, calm);
     if (this.radiance) this.tickRadiance(dt);
+    this.tickFrost(dt, calm);
   }
 
   // -------------------------------------------------------------------------
@@ -1164,7 +1180,7 @@ export class Castle extends Container {
     this.drawRubble(l, fallen);
     if (this.graveRise >= 0) this.drawGrave();
     if (this.shieldCharges > 0) this.drawShield();
-    if (this.frozen) this.drawFrost();
+    if (this.frostT > 0) this.drawFrost();
   }
 
   // -------------------------------------------------------------------------
@@ -2043,27 +2059,75 @@ export class Castle extends Container {
     path(domePts(rx * 0.86, ry * 0.9, 0.38, 0.42, 4)).stroke({ width: 3, color: 0xffffff, alpha: 0.2, cap: 'round' });
   }
 
+  /**
+   * Ice on the castle while frozen: a cap of rime along every battlement, a
+   * fringe of icicles of uneven length (lit on one face, shadowed on the
+   * other, with a bright edge and a cold rim) and drifted frost at its foot.
+   * It grows in with `frostT` and melts back the same way.
+   */
   private drawFrost(): void {
     const l = this.layoutValue;
     const g = this.frostCoat.clear();
-    if (!l || !this.frozen) return;
-    const icicles = (x0: number, width: number, y: number, n: number): void => {
+    const f = this.frostT;
+    if (!l || f <= 0) return;
+    const u = Math.max(2, l.unit);
+    // Stable randomness per edge, so the ice does not shuffle on redraws.
+    const hash = (n: number): number => {
+      const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const edge = (x0: number, width: number, y: number, seed: number, big: boolean): void => {
+      if (width < 4) return;
+      // Rime: a lumpy white cap with a pale blue underside.
+      // Sizes follow the edge, so small towers get fine ice and the Keep a heavy fringe.
+      const k = Math.min(width, u * 14);
+      const lumps = Math.max(3, Math.round(width / (k * 0.14)));
+      const capH = k * 0.06 * f;
+      for (let i = 0; i < lumps; i++) {
+        const cx = x0 + (width * (i + 0.5)) / lumps;
+        const rw = (width / lumps) * (0.6 + hash(seed + i) * 0.4);
+        const rh = capH * (0.6 + hash(seed + i + 50) * 0.5);
+        g.ellipse(cx, y + rh * 0.35, rw, rh).fill({ color: 0x9ccbe6, alpha: 0.6 });
+        g.ellipse(cx, y, rw, rh).fill({ color: 0xf4fbff, alpha: 0.92 });
+      }
+      // Icicles, longest near the middle of the edge, a few short ones between.
+      const n = Math.max(2, Math.round(width / (k * (big ? 0.085 : 0.11))));
       for (let i = 0; i < n; i++) {
-        const x = x0 + (width * (i + 0.5)) / n;
-        const len = l.unit * (1.5 + ((i * 7) % 4));
-        g.poly([x - 2.5, y, x + 2.5, y, x, y + len]).fill({ color: 0xeaf9ff, alpha: 0.85 });
+        const r1 = hash(seed * 7 + i);
+        const r2 = hash(seed * 13 + i + 3);
+        const x = x0 + (width * (i + 0.2 + r1 * 0.6)) / n;
+        const mid = 1 - Math.abs((i + 0.5) / n - 0.5) * 1.2;
+        const len = k * (0.07 + r2 * r2 * (big ? 0.6 : 0.42) * (0.5 + mid * 0.5)) * f;
+        const half = k * (0.022 + r1 * 0.024);
+        const top = y + capH * 0.35;
+        const lean = (r1 - 0.5) * half;
+        g.poly([x - half, top, x + lean * 0.3, top + len * 0.55, x + lean, top + len]).fill({ color: 0xeefaff, alpha: 0.92 });
+        g.poly([x + half, top, x + lean * 0.3, top + len * 0.55, x + lean, top + len]).fill({ color: 0x8cc6e6, alpha: 0.88 });
+        g.moveTo(x - half * 0.35, top).lineTo(x + lean * 0.85, top + len * 0.9).stroke({ width: Math.max(0.8, half * 0.35), color: 0xffffff, alpha: 0.95 });
+        g.poly([x - half, top, x + lean, top + len, x + half, top]).stroke({ width: 0.8, color: 0x3d7096, alpha: 0.4, join: 'round' });
       }
     };
-    for (const t of [this.keepTower, ...this.towers]) {
-      if (!t.root.visible || t.h < 1) continue;
-      const x = t.cx - t.w / 2;
-      icicles(x, t.w, t.topY, t.isKeep ? 6 : 3);
-    }
+    const all = [this.keepTower, ...this.towers].filter((t) => t.root.visible && t.h >= 1);
+    for (const t of all) edge(t.cx - t.w / 2, t.w, t.topY, t.index * 31 + (t.isKeep ? 7 : 0), t.isKeep);
     const wh = this.wallPx();
-    if (wh > 0.5) {
-      const ww = this.wallW();
-      const wx = this.wallCx() - ww / 2;
-      icicles(wx, ww, l.groundY - wh, 4);
+    const ww = this.wallW();
+    const wx = this.wallCx() - ww / 2;
+    if (wh > 0.5) edge(wx, ww, l.groundY - wh, 97, false);
+    // Drifted frost along the foot of the castle.
+    let left = wh > 0.5 ? wx : Infinity;
+    let right = wh > 0.5 ? wx + ww : -Infinity;
+    for (const t of all) {
+      left = Math.min(left, t.cx - t.w / 2);
+      right = Math.max(right, t.cx + t.w / 2);
+    }
+    if (Number.isFinite(left)) {
+      const span = right - left + u * 4;
+      const drifts = Math.max(4, Math.round(span / (u * 3)));
+      for (let i = 0; i < drifts; i++) {
+        const cx = left - u * 2 + (span * (i + 0.5)) / drifts;
+        const rh = u * (0.6 + hash(200 + i) * 0.9) * f;
+        g.ellipse(cx, l.groundY + u * 0.3, (span / drifts) * 0.75, rh).fill({ color: 0xeaf7ff, alpha: 0.75 });
+      }
     }
   }
 

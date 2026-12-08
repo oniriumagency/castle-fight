@@ -115,19 +115,68 @@ function attackStyle(e: Damage): ProjectileStyle | 'lightning' | 'flames' {
 /** Dust, debris, sparks and a shockwave where a hit lands. */
 function impact(field: Battlefield, at: Point, lost: number, color: number, style: string, stones?: number[]): void {
   const big = lost >= 12;
+  const fiery = style === 'fire' || style === 'comet' || style === 'orb';
+  // A white-hot instant at the point of contact, then the coloured bloom.
+  field.flare(at.x, at.y, 0xffffff, 70 + lost * 3, 160, 0.9);
   field.flare(at.x, at.y, color, 140 + lost * 8, 380, 0.8);
   field.ring(at.x, at.y, color, 50 + lost * 5, 520, 0.8);
   field.burst(at.x, at.y, { count: 6 + lost, texture: 'rubble', color: stones, speed: 4 + lost * 0.15, spread: Math.PI * 1.3, gravity: 0.35, size: 11, life: 2200 });
   field.burst(at.x, at.y, { count: 10 + lost, texture: 'spark', color: [0xffe7b0, color], speed: 5 + lost * 0.1, gravity: 0.12, size: 20, life: 520 });
-  field.burst(at.x, at.y, { count: 3 + Math.round(lost / 4), texture: 'smoke', color: 0x9c8a72, speed: 1.4, gravity: -0.01, size: 44 + lost * 1.5, life: 1500, alpha: 0.5 });
+  // Stone dust: lit where it bursts, greying as it spreads and drifts off.
+  field.burst(at.x, at.y, { count: 3 + Math.round(lost / 4), texture: 'smoke', ramp: [0xd2bc98, 0x9c8a72, 0x7a7064], speed: 1.6, gravity: -0.01, size: 44 + lost * 1.5, life: 1700, alpha: 0.5, wind: 0.3 });
   if (style === 'bolt' || style === 'lightning') {
     field.burst(at.x, at.y, { count: 12, texture: 'crystal', color: [0xd9a8ff, 0xffffff, color], speed: 4, gravity: 0.05, size: 14, life: 800 });
+    field.burst(at.x, at.y, { count: 6, texture: 'glint', color: [0xe8d4ff, 0xffffff], speed: 2.5, gravity: 0, size: 26, life: 500 });
   }
-  if (style === 'fire' || style === 'comet' || style === 'orb') {
-    field.burst(at.x, at.y, { count: 14, texture: 'flame', color: 0xffe080, colorTo: 0xff2a00, speed: 3, gravity: -0.05, size: 30, life: 600 });
-    field.burst(at.x, at.y, { count: 10, color: 0xffa040, speed: 4, gravity: 0.05, size: 8, life: 1200 });
-  }
-  if (big) field.burst(at.x, at.y + 40, { count: 8, texture: 'smoke', color: 0x6c5e4c, speed: 2.2, gravity: -0.015, size: 90, life: 2200, alpha: 0.55 });
+  if (fiery) fireball(field, at, 1 + lost / 20);
+  if (style === 'frost') iceShatter(field, at, 1 + lost / 20);
+  if (big) field.burst(at.x, at.y + 40, { count: 8, texture: 'smoke', ramp: [0x8a7660, 0x5c5246, 0x4a4440], speed: 2.2, gravity: -0.015, size: 90, life: 2400, alpha: 0.55, wind: 0.4 });
+}
+
+const FIRE_RAMP = [0xfff2c4, 0xffb446, 0xff5a12, 0x2a0500];
+const EMBER_RAMP = [0xfff0b0, 0xffa030, 0xc8340a, 0x300600];
+const SOOT_RAMP = [0x6e4a30, 0x332b26, 0x4a4642];
+
+/**
+ * A fireball bursting: a ball of flame swelling out and rolling upward,
+ * embers flung in arcs and falling, and a cloud of soot climbing away on
+ * the wind. `power` scales it (1 for a normal hit).
+ */
+function fireball(field: Battlefield, at: Point, power = 1): void {
+  const k = Math.min(2, power);
+  field.flare(at.x, at.y, 0xff8a2a, 200 * k, 560, 0.85);
+  field.ring(at.x, at.y, 0xffa040, 90 * k, 420, 0.5);
+  field.burst(at.x, at.y, { count: Math.round(16 * k), texture: 'flame', ramp: FIRE_RAMP, speed: 3.4 * k, gravity: -0.07, drag: 0.9, size: 36 * Math.sqrt(k), life: 760, alpha: 0.9 });
+  field.burst(at.x, at.y, { count: Math.round(8 * k), texture: 'flame', ramp: [0xffffff, 0xffe39a, 0xff9a2a, 0x401000], speed: 1.4, gravity: -0.05, drag: 0.9, size: 30 * Math.sqrt(k), life: 460 });
+  field.burst(at.x, at.y, { count: Math.round(18 * k), texture: 'ember', ramp: EMBER_RAMP, speed: 6.5, angle: -Math.PI / 2, spread: Math.PI * 1.6, gravity: 0.13, drag: 0.975, size: 6, life: 1500, flicker: 0.5 });
+  if (!effectsLow()) field.burst(at.x, at.y - 20, { count: Math.round(4 * k), texture: 'smoke', ramp: SOOT_RAMP, speed: 2, angle: -Math.PI / 2, spread: 1.8, gravity: -0.03, size: 56 * Math.sqrt(k), life: 2400, alpha: 0.38, fadeIn: 0.25, wind: 0.8, area: { w: 60, h: 20 } });
+}
+
+/**
+ * Ice bursting: a cold white flash, faceted shards flung out that tumble
+ * and fall to the grass, glints in the air and a puff of frosty mist that
+ * sinks as it spreads.
+ */
+function iceShatter(field: Battlefield, at: Point, power = 1): void {
+  const k = Math.min(2, power);
+  field.flare(at.x, at.y, 0xe6f8ff, 120 * k, 360, 0.75);
+  field.ring(at.x, at.y, 0xbff3ff, 70 * k, 480, 0.5);
+  field.burst(at.x, at.y, { count: Math.round(18 * k), texture: 'shard', color: 0xffffff, speed: 5.5, angle: -Math.PI / 2, spread: Math.PI * 1.7, gravity: 0.26, drag: 0.98, size: 24, life: 1800, blend: 'normal' });
+  field.burst(at.x, at.y, { count: Math.round(12 * k), texture: 'ember', color: [0xffffff, 0xcff2ff], speed: 3.5, gravity: 0.03, size: 5, life: 900, flicker: 0.3 });
+  field.burst(at.x, at.y, { count: Math.round(7 * k), texture: 'glint', color: [0xffffff, 0xcff6ff], speed: 2, gravity: 0, size: 30, life: 600, area: { w: 70, h: 50 } });
+  if (!effectsLow()) field.burst(at.x, at.y, { count: Math.round(6 * k), texture: 'smoke', color: 0xe8f8ff, speed: 1.4, gravity: 0.006, size: 60, life: 2000, alpha: 0.3, fadeIn: 0.2, grow: 1.008 });
+}
+
+/**
+ * A fire catching on a castle: a rush of flame up its face with a hot glow,
+ * a fountain of embers that the wind takes, and the first black smoke.
+ */
+function ignite(field: Battlefield, at: Point): void {
+  field.flare(at.x, at.y, 0xff7a20, 220, 600, 0.6);
+  field.ring(at.x, at.y, 0xff8a30, 100, 560, 0.35);
+  field.burst(at.x, at.y + 10, { count: 26, texture: 'flame', ramp: FIRE_RAMP, speed: 2.6, angle: -Math.PI / 2, spread: 0.9, gravity: -0.07, size: 36, life: 950, alpha: 0.9, area: { w: 70, h: 30 } });
+  field.burst(at.x, at.y + 10, { count: 24, texture: 'ember', ramp: EMBER_RAMP, speed: 4, angle: -Math.PI / 2, spread: 1.5, gravity: -0.01, drag: 0.97, size: 6, life: 1900, wobble: 0.6, wind: 0.5 });
+  if (!effectsLow()) field.burst(at.x, at.y - 30, { count: 6, texture: 'smoke', ramp: SOOT_RAMP, speed: 1.4, angle: -Math.PI / 2, spread: 0.7, gravity: -0.03, size: 70, life: 2800, alpha: 0.5, fadeIn: 0.2, wind: 0.6, area: { w: 50, h: 10 } });
 }
 
 /** The card being resolved is a legendary. */
@@ -254,7 +303,9 @@ export const fx = {
     const p = pan(ctx, e.target);
     if (style === 'flames') {
       audio.play('burn', 0.5, { pan: p });
-      field.burst(at.x, at.y, { count: 18, texture: 'flame', color: 0xffe080, colorTo: 0xff3010, speed: 2.2, gravity: -0.06, size: 26, life: 800, area: { w: 30, h: 10 } });
+      field.flare(at.x, at.y, 0xff7a20, 160, 420, 0.6);
+      field.burst(at.x, at.y, { count: 16, texture: 'flame', ramp: FIRE_RAMP, speed: 2.2, angle: -Math.PI / 2, spread: 0.8, gravity: -0.06, size: 30, life: 850, alpha: 0.9, area: { w: 40, h: 10 } });
+      field.burst(at.x, at.y, { count: 10, texture: 'ember', ramp: EMBER_RAMP, speed: 3, angle: -Math.PI / 2, spread: 1.2, gravity: -0.01, size: 5, life: 1500, wind: 0.5 });
     } else if (style === 'lightning') {
       audio.play('launchArcane', 0.5, { pan: p });
       await wait(140);
@@ -381,14 +432,19 @@ export const fx = {
     const p = pan(ctx, seat);
     if (kind === 'burn') {
       audio.play('burn', 0.5, { pan: p });
-      field.flare(at.x, at.y + 30, 0xff7a20, 200, 500, 0.8);
-      field.burst(at.x, at.y + 30, { count: 30, texture: 'flame', color: 0xffe080, colorTo: 0xff2a00, speed: 2.4, gravity: -0.06, size: 28, life: 1000, area: { w: 40, h: 40 } });
-      field.burst(at.x, at.y + 30, { count: 20, color: 0xffa040, speed: 3, gravity: -0.03, size: 7, life: 1500 });
+      // The castle catches fire where it stands.
+      ignite(field, { x: at.x, y: at.y + 30 });
+      field.hitCastle(side, 0xffa060, 0.3);
     } else if (kind === 'frost') {
       audio.play('frost', 0.5, { pan: p });
-      field.ring(at.x, at.y + 30, 0xbff3ff, 160, 700, 0.9);
-      field.burst(at.x, at.y + 30, { count: 30, texture: 'crystal', color: [0xbff3ff, 0x7fdcf5, 0xffffff], speed: 3, gravity: 0.03, size: 14, life: 1100 });
-      field.hitCastle(side, 0xa0e8ff, 0.2);
+      // A lance of ice falls on the Keep and bursts into frost.
+      const hit = { x: at.x, y: at.y + 30 };
+      void field.projectile({ x: hit.x + (side === 0 ? 1 : -1) * 150, y: -40 }, hit, 0xbff3ff, ms(340), 'frost').then(() => {
+        iceShatter(field, hit, 1.2);
+        field.hitCastle(side, 0xa0e8ff, 0.35);
+        field.shake(4);
+      });
+      await wait(240);
     } else if (kind === 'rust') {
       audio.play('enchant', 0.5, { pan: p });
       field.ring(at.x, at.y + 30, 0xc0652a, 150, 700, 0.8);

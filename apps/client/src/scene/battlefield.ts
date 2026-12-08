@@ -13,7 +13,10 @@ import {
   cloudTexture,
   crystalTexture,
   flareTexture,
-  flameTexture,
+  emberTexture,
+  flameTextures,
+  glintTexture,
+  iceShardTextures,
   glowTexture,
   gradientTexture,
   particleTexture,
@@ -23,6 +26,7 @@ import {
   rubbleTexture,
   seededRandom,
   smokeTexture,
+  smokeTextures,
   sparkTexture,
   stoneTexture,
   towerShadeTexture,
@@ -73,9 +77,25 @@ interface Particle {
   floor: boolean;
   /** Where a falling chunk lands (a little in front of or behind the castle line). */
   floorY: number;
+  /** Colours over the particle's life (fire: white-hot, yellow, orange, red, soot). */
+  ramp: number[] | null;
+  /** Side-to-side sway in px per frame, its speed and phase. */
+  wobble: number;
+  wobbleFreq: number;
+  wobblePhase: number;
+  /** Part of its life spent fading in (smoke and mist swell in instead of popping). */
+  fadeIn: number;
+  /** How its size moves over its life: a flame licks up and dies down, a glint pops. */
+  curve: 'none' | 'flame' | 'pop';
+  /** Stands up and leans with the draught instead of turning to its flight (flames). */
+  upright: boolean;
+  /** Random brightness flicker, 0 to 1 (embers). */
+  flicker: number;
+  /** Sideways push of the wind (smoke and embers drift with the flags). */
+  wind: number;
 }
 
-export type ParticleShape = 'glow' | 'rubble' | 'smoke' | 'spark' | 'crystal' | 'flame';
+export type ParticleShape = 'glow' | 'rubble' | 'smoke' | 'spark' | 'crystal' | 'flame' | 'ember' | 'shard' | 'glint';
 
 export interface BurstOptions {
   count?: number;
@@ -97,6 +117,31 @@ export interface BurstOptions {
   grow?: number;
   drag?: number;
   alpha?: number;
+  /** Colours over each particle's life, in place of `color` → `colorTo`. */
+  ramp?: number[];
+  /** Side-to-side sway, px per frame. */
+  wobble?: number;
+  /** Part of the life spent fading in. */
+  fadeIn?: number;
+  /** Random brightness flicker, 0 to 1. */
+  flicker?: number;
+  /** Sideways drift with the wind, px per frame. */
+  wind?: number;
+  /** Spin per frame, radians (default: a little, random). */
+  spin?: number;
+}
+
+/** A colour along a ramp, `t` from 0 to 1. */
+function rampColor(ramp: number[], t: number): number {
+  if (ramp.length === 1) return ramp[0]!;
+  const x = Math.max(0, Math.min(0.9999, t)) * (ramp.length - 1);
+  const i = Math.floor(x);
+  return lerpColor(ramp[i]!, ramp[i + 1]!, x - i);
+}
+
+/** Fire's colours over a flame's life from its tint: white-hot, the tint, `to`, then soot (dark goes clear in additive light). */
+export function fireRamp(color: number, to: number): number[] {
+  return [lerpColor(color, 0xffffff, 0.65), color, to, lerpColor(to, 0x200400, 0.7)];
 }
 
 export type ProjectileStyle = 'orb' | 'boulder' | 'bolt' | 'fire' | 'arrows' | 'comet' | 'charge' | 'frost';
@@ -265,6 +310,8 @@ export class Battlefield {
   private readonly pool: Sprite[] = [];
   private readonly flashes: Flash[] = [];
   private readonly textures: Record<ParticleShape, Texture>;
+  /** Shapes drawn in several variants, picked at random per particle. */
+  private readonly variants: Partial<Record<ParticleShape, Texture[]>>;
   private readonly debrisTex: Texture[];
   /** Last heights seen while a castle animates, to shed stones or motes as it moves. */
   private readonly lastTops: ({ keep: number; wall: number } | null)[] = [null, null, null];
@@ -309,9 +356,14 @@ export class Battlefield {
       smoke: smokeTexture(),
       spark: sparkTexture(),
       crystal: crystalTexture(),
-      flame: flameTexture(),
+      flame: Texture.EMPTY,
+      ember: emberTexture(),
+      shard: Texture.EMPTY,
+      glint: glintTexture(),
     };
-    this.debrisTex = debrisTextures();
+    this.variants = { flame: flameTextures(), smoke: smokeTextures(), shard: iceShardTextures(), rubble: (this.debrisTex = debrisTextures()) };
+    this.textures.flame = this.variants.flame![0]!;
+    this.textures.shard = this.variants.shard![0]!;
     this.ringTex = ringTexture();
     this.raysTex = raysTexture();
     this.flareTex = flareTexture();
@@ -962,18 +1014,23 @@ export class Battlefield {
     const count = Math.max(1, Math.round((opts.count ?? 16) * density()));
     const shape = opts.texture ?? 'glow';
     const colors = Array.isArray(opts.color) ? opts.color : [opts.color ?? (shape === 'rubble' ? 0xb8a582 : 0xffd27a)];
-    const texture = this.textures[shape];
-    const additive = shape === 'glow' || shape === 'spark' || shape === 'flame' || shape === 'crystal';
+    const additive = shape === 'glow' || shape === 'spark' || shape === 'flame' || shape === 'crystal' || shape === 'ember' || shape === 'glint';
+    const kinds = this.variants[shape];
+    const flame = shape === 'flame';
+    const ramp = opts.ramp ?? (flame ? fireRamp(colors[0]!, opts.colorTo ?? 0xff3010) : null);
     for (let i = 0; i < count; i++) {
-      const sprite = this.takeSprite(shape === 'rubble' ? this.debrisTex[(Math.random() * this.debrisTex.length) | 0]! : texture);
+      const texture = kinds ? kinds[(Math.random() * kinds.length) | 0]! : this.textures[shape];
+      const sprite = this.takeSprite(texture);
       if (!sprite) return;
+      // Flames grow from their base.
+      if (flame) sprite.anchor.set(0.5, 0.78);
       const px = x + (opts.area ? (Math.random() - 0.5) * opts.area.w : 0);
       const py = y + (opts.area ? (Math.random() - 0.5) * opts.area.h : 0);
       sprite.position.set(px, py);
       const color = colors[i % colors.length];
       sprite.tint = color;
       sprite.blendMode = opts.blend ?? (additive ? 'add' : 'normal');
-      const size = (opts.size ?? 10) * (0.6 + Math.random() * 0.8);
+      const size = (opts.size ?? 10) * (0.6 + Math.random() * 0.8) * (flame ? 1.5 : shape === 'smoke' ? 1.2 : 1);
       const base = size / Math.max(texture.width, texture.height);
       sprite.scale.set(base);
       const angle = (opts.angle ?? -Math.PI / 2) + (Math.random() - 0.5) * (opts.spread ?? Math.PI * 2);
@@ -986,21 +1043,32 @@ export class Battlefield {
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
         gravity: opts.gravity ?? 0.12,
-        drag: opts.drag ?? (shape === 'smoke' ? 0.96 : 0.985),
+        drag: opts.drag ?? (shape === 'smoke' ? 0.96 : flame ? 0.97 : 0.985),
         life,
         maxLife: life,
-        spin: shape === 'spark' ? 0 : (Math.random() - 0.5) * (shape === 'rubble' ? 0.3 : 0.08),
-        grow: opts.grow ?? (shape === 'smoke' ? 1.012 : shape === 'rubble' || shape === 'crystal' ? 1 : 0.992),
+        spin: opts.spin !== undefined ? opts.spin * (0.5 + Math.random()) * (Math.random() < 0.5 ? -1 : 1) : shape === 'spark' ? 0 : (Math.random() - 0.5) * (shape === 'rubble' || shape === 'shard' ? 0.3 : shape === 'glint' ? 0.04 : 0.08),
+        grow: opts.grow ?? (shape === 'smoke' ? 1.012 : shape === 'rubble' || shape === 'crystal' || shape === 'shard' || flame ? 1 : 0.992),
         baseScale: base,
         maxScale: shape === 'smoke' ? base * (effectsLow() ? 2.2 : 3.5) : Infinity,
-        stretch: shape === 'spark' || shape === 'flame',
+        stretch: shape === 'spark',
         alpha,
         colorFrom: color,
         colorTo: opts.colorTo ?? null,
-        floor: shape === 'rubble',
+        floor: shape === 'rubble' || shape === 'shard',
         floorY: this.groundY + 2 + Math.random() * 16,
+        ramp,
+        wobble: opts.wobble ?? (flame ? 0.35 : shape === 'smoke' ? 0.15 : shape === 'ember' ? 0.5 : 0),
+        wobbleFreq: 0.004 + Math.random() * 0.006,
+        wobblePhase: Math.random() * Math.PI * 2,
+        fadeIn: opts.fadeIn ?? (shape === 'smoke' ? 0.18 : flame ? 0.08 : 0),
+        curve: flame ? 'flame' : shape === 'glint' ? 'pop' : 'none',
+        upright: flame,
+        flicker: opts.flicker ?? (shape === 'ember' ? 0.55 : flame ? 0.15 : 0),
+        wind: opts.wind ?? 0,
       });
-      if (shape === 'crystal' || shape === 'rubble') sprite.rotation = Math.random() * Math.PI * 2;
+      if (shape === 'crystal' || shape === 'rubble' || shape === 'shard') sprite.rotation = Math.random() * Math.PI * 2;
+      if (flame) sprite.scale.set(0.001);
+      if (ramp) sprite.tint = ramp[0]!;
     }
   }
 
@@ -1089,19 +1157,23 @@ export class Battlefield {
     if (style === 'charge') return this.charge(from, to, color, ms);
     const comet = style === 'comet';
     const start = comet ? { x: to.x + (from.x < to.x ? -this.width * 0.35 : this.width * 0.35), y: -40 } : from;
-    const shape: ParticleShape = style === 'boulder' ? 'rubble' : style === 'frost' ? 'crystal' : 'glow';
+    const fiery = style === 'fire' || comet;
+    const shape: ParticleShape = style === 'boulder' ? 'rubble' : style === 'frost' ? 'shard' : 'glow';
     const head = this.takeSprite(this.textures[shape]);
     if (!head) return new Promise((r) => setTimeout(r, ms));
-    const headSize = style === 'boulder' ? 26 : comet ? 54 : style === 'fire' ? 38 : 30;
-    head.scale.set(headSize / Math.max(head.texture.width, head.texture.height));
-    head.tint = style === 'boulder' ? 0xb0a080 : color;
-    head.blendMode = style === 'boulder' ? 'normal' : 'add';
+    const headSize = style === 'boulder' ? 26 : comet ? 54 : style === 'fire' ? 34 : style === 'frost' ? 46 : 30;
+    const headScale = headSize / Math.max(head.texture.width, head.texture.height);
+    head.scale.set(headScale);
+    // A fireball's heart is white-hot; an ice lance keeps its own colours.
+    head.tint = style === 'boulder' ? 0xb0a080 : fiery ? 0xfff2cc : style === 'frost' ? 0xffffff : color;
+    head.blendMode = style === 'boulder' || style === 'frost' ? 'normal' : 'add';
     const glow = style === 'boulder' ? null : this.takeSprite(this.textures.glow);
+    const glowScale = (headSize * (fiery ? 3 : 2.2)) / 32;
     if (glow) {
-      glow.tint = color;
+      glow.tint = fiery ? 0xff7a1e : style === 'frost' ? 0xaee8ff : color;
       glow.blendMode = 'add';
-      glow.alpha = 0.6;
-      glow.scale.set((headSize * 2.2) / 32);
+      glow.alpha = fiery ? 0.75 : 0.6;
+      glow.scale.set(glowScale);
     }
     const lift = comet ? 0 : Math.min(style === 'boulder' ? 320 : style === 'bolt' ? 120 : 260, Math.abs(to.x - start.x) * (style === 'boulder' ? 0.45 : 0.3));
     const cx = (start.x + to.x) / 2;
@@ -1119,14 +1191,25 @@ export class Battlefield {
           if (frame % 3 === 0) this.burst(x, y, { count: 1, texture: 'crystal', color, speed: 0.6, gravity: 0, size: 10, life: 500 });
           break;
         case 'frost':
-          this.burst(x, y, { count: 1, texture: 'crystal', color: [0xbff3ff, 0xffffff], speed: 0.8, gravity: 0.02, size: 12, life: 600 });
-          this.burst(x, y, { count: 1, color, speed: 0.4, gravity: 0, size: 18, life: 300 });
+          // Frosty vapour streaming off the lance, motes and glints of cold.
+          this.burst(x, y, { count: 1, texture: 'ember', color: [0xffffff, 0xcff2ff], speed: 0.9, angle: back, spread: 1.2, gravity: 0.01, size: 4, life: 600, flicker: 0.3 });
+          if (frame % 2 === 0) this.burst(x, y, { count: 1, texture: 'smoke', color: 0xe0f6ff, speed: 0.3, angle: back, spread: 0.8, gravity: 0.004, size: 30, life: 900, alpha: 0.35, fadeIn: 0.1 });
+          if (frame % 4 === 0) this.burst(x, y, { count: 1, texture: 'glint', color: 0xffffff, speed: 0.2, gravity: 0, size: 22, life: 420 });
           break;
         case 'fire':
-        case 'comet':
-          this.burst(x, y, { count: comet ? 3 : 2, texture: 'flame', color: 0xffd060, colorTo: 0xff3a10, speed: 1, angle: back, spread: 0.8, gravity: -0.03, size: comet ? 34 : 24, life: 420 });
-          if (frame % 2 === 0) this.burst(x, y, { count: 1, texture: 'smoke', color: 0x2a2220, speed: 0.4, gravity: -0.03, size: comet ? 40 : 26, life: 900, alpha: 0.55 });
+        case 'comet': {
+          // Flames torn off the ball, licking up as they fall behind; embers and soot.
+          // Spread along the stretch flown since the last frame, so the tail is unbroken.
+          const ramp = [0xffd98a, 0xff8f2e, 0xd8400c, 0x2a0500];
+          const n = Math.max(1, Math.min(4, Math.round(Math.hypot(dx, dy) / 12)));
+          for (let j = 0; j < n; j++) {
+            const f = j / n;
+            this.burst(x - dx * f, y - dy * f, { count: comet ? 2 : 1, texture: 'flame', ramp, speed: 0.9, angle: back, spread: 0.9, gravity: -0.04, size: comet ? 40 : 28, life: 480, alpha: 0.85 });
+          }
+          if (frame % 2 === 0) this.burst(x, y, { count: 1, texture: 'ember', ramp: [0xfff0b0, 0xffa030, 0xc8340a, 0x300600], speed: 1.6, angle: back, spread: 1.4, gravity: 0.04, size: 5, life: 900 });
+          if (frame % 2 === 1) this.burst(x, y, { count: 1, texture: 'smoke', ramp: [0x5e4232, 0x2c2624, 0x3c3836], speed: 0.4, gravity: -0.03, size: comet ? 46 : 30, life: 1100, alpha: 0.5, fadeIn: 0.1, wind: 0.4 });
           break;
+        }
         default:
           if (frame % 2 === 0) this.burst(x, y, { count: 2, color, speed: 0.6, gravity: 0, size: 14, life: 380 });
       }
@@ -1141,7 +1224,14 @@ export class Battlefield {
           head.position.set(x, y);
           glow?.position.set(x, y);
           if (style === 'boulder') head.rotation += 0.25;
+          // The shard is drawn tip up: turn its tip into the flight.
+          else if (style === 'frost') head.rotation = Math.atan2(y - prev.y, x - prev.x) + Math.PI / 2;
           else head.rotation = Math.atan2(y - prev.y, x - prev.x);
+          if (fiery) {
+            // A living fire: the heart and its glow flicker as it flies.
+            head.scale.set(headScale * (0.88 + Math.random() * 0.24));
+            if (glow) glow.scale.set(glowScale * (0.9 + Math.random() * 0.2));
+          }
           trail(x, y, x - prev.x, y - prev.y);
           prev = { x, y };
         },
@@ -1271,6 +1361,9 @@ export class Battlefield {
       p.vy = p.vy * p.drag + p.gravity * step;
       p.sprite.x += p.vx * step;
       p.sprite.y += p.vy * step;
+      const age = p.maxLife - p.life;
+      if (p.wobble) p.sprite.x += Math.sin(age * p.wobbleFreq + p.wobblePhase) * p.wobble * step;
+      if (p.wind) p.sprite.x += p.wind * WIND * step * Math.min(1, age / 600);
       if (p.floor && p.sprite.y > p.floorY && p.gravity > 0) {
         // Bounce, tumble a little less each time, then settle on the grass.
         p.sprite.y = p.floorY;
@@ -1287,9 +1380,25 @@ export class Battlefield {
       }
       if (p.floor && p.gravity === 0) p.vx *= 0.85;
       const k = p.life / p.maxLife;
-      p.sprite.alpha = p.alpha * Math.min(1, k * 1.6);
-      if (p.colorTo !== null) p.sprite.tint = lerpColor(p.colorFrom, p.colorTo, 1 - k);
-      if (p.stretch) {
+      const t = 1 - k;
+      let alpha = p.alpha * Math.min(1, k * 1.6);
+      if (p.fadeIn) alpha *= Math.min(1, t / p.fadeIn);
+      if (p.flicker) alpha *= 1 - p.flicker * Math.random();
+      p.sprite.alpha = alpha;
+      if (p.ramp) p.sprite.tint = rampColor(p.ramp, t);
+      else if (p.colorTo !== null) p.sprite.tint = lerpColor(p.colorFrom, p.colorTo, t);
+      if (p.upright) {
+        // A flame licks up fast, then dies down as it rises and cools; it
+        // leans with its drift and stretches as it climbs.
+        const m = t < 0.12 ? 0.35 + (0.65 * t) / 0.12 : 1 - 0.75 * ((t - 0.12) / 0.88) ** 1.2;
+        const sway = Math.sin(age * p.wobbleFreq + p.wobblePhase) * p.wobble;
+        p.sprite.rotation = Math.max(-0.6, Math.min(0.6, (p.vx + sway) * 0.14));
+        const rise = Math.min(0.5, Math.abs(p.vy) * 0.12);
+        p.sprite.scale.set(p.baseScale * m * (1 - rise * 0.3), p.baseScale * m * (1 + rise));
+      } else if (p.curve === 'pop') {
+        p.sprite.rotation += p.spin * step;
+        p.sprite.scale.set(p.baseScale * Math.sin(Math.PI * Math.min(1, t)) ** 0.7);
+      } else if (p.stretch) {
         const speed = Math.hypot(p.vx, p.vy);
         p.sprite.rotation = Math.atan2(p.vy, p.vx);
         p.baseScale *= p.grow;
@@ -1346,10 +1455,10 @@ export class Battlefield {
       const dome = this.castles[player].dome;
       if (!aura.burn && !aura.danger && !aura.frost && !dome) continue;
       aura.timer += dt;
-      if (aura.timer < (effectsLow() ? 140 : 70)) continue;
+      if (aura.timer < (effectsLow() ? 100 : 50)) continue;
       aura.timer = 0;
       const castle = this.castles[player];
-      if (dome && Math.random() < 0.55) {
+      if (dome && Math.random() < 0.4) {
         // Arcane motes drift up inside the dome and runes spark on its ring.
         const t = Math.random() * Math.PI * 2;
         const onRing = Math.random() < 0.4;
@@ -1359,25 +1468,81 @@ export class Battlefield {
       }
       if (!aura.burn && !aura.danger && !aura.frost) continue;
       const keep = this.anchor(player, 'keep');
-      const wall = this.anchor(player, 'wall');
       const w = castle.keepWidth;
-      if (aura.burn) {
-        // Flames on every standing tower (the Keep most), sometimes on the Wall.
-        const tops = this.towerTops(player);
-        const onWall = Math.random() < 0.3 && castle.wall > 2;
-        const tower = tops.length && Math.random() < 0.4 ? tops[Math.floor(Math.random() * tops.length)] : null;
-        const at = onWall ? wall : tower ? { x: tower.x, y: tower.y + tower.width * 0.4 } : { x: keep.x, y: keep.y + w * 0.6 };
-        const spanW = tower && !onWall ? tower.width * 0.8 : w * 0.8;
-        this.burst(at.x, at.y, { count: 1, texture: 'flame', color: 0xffe080, colorTo: 0xff3010, speed: 1.2, angle: -Math.PI / 2, spread: 0.4, gravity: -0.05, size: 22 + Math.min(aura.burn, 4) * 4, life: 520, area: { w: spanW, h: 6 } });
-        if (Math.random() < 0.5) this.burst(at.x, at.y - 10, { count: 1, color: 0xffa040, speed: 1.6, angle: -Math.PI / 2, spread: 1, gravity: -0.03, size: 6, life: 1200, area: { w: w, h: 10 } });
-        if (Math.random() < 0.4 && !effectsLow()) this.burst(at.x, at.y - 24, { count: 1, texture: 'smoke', color: 0x2a2624, speed: 0.8, angle: -Math.PI / 2, spread: 0.5, gravity: -0.02, size: 34, life: 1800, alpha: 0.45 });
-      }
-      if (aura.frost && Math.random() < 0.5) {
-        this.burst(keep.x, keep.y + w * 1.4, { count: 1, texture: 'crystal', color: [0xdff8ff, 0x9fe6ff], speed: 0.3, gravity: 0.01, size: 10, life: 1600, area: { w: w * 1.6, h: w * 2.5 } });
-      }
-      if (aura.danger && !aura.burn && Math.random() < 0.35 && !effectsLow()) {
+      if (aura.burn) this.burnTick(player, aura.burn);
+      if (aura.frost) this.frostTick(player);
+      if (aura.danger && !aura.burn && Math.random() < 0.25 && !effectsLow()) {
         this.burst(keep.x, keep.y + w * 0.4, { count: 1, texture: 'smoke', color: 0x3a3532, speed: 0.6, angle: -Math.PI / 2 + 0.2, spread: 0.4, gravity: -0.015, size: 30, life: 2200, alpha: 0.4 * aura.danger, area: { w: w * 0.6, h: 4 } });
       }
+    }
+  }
+
+  /**
+   * One beat of a burning castle: fires that stay put on the Keep and its
+   * towers (one more per turn of Burn left), each a stack of licking flames
+   * with a white-hot heart, a flickering glow on the stones, embers spiralling
+   * up and a column of smoke, lit from below, that the wind carries away.
+   */
+  private burnTick(player: PlayerId, burn: number): void {
+    const castle = this.castles[player];
+    const keep = this.anchor(player, 'keep');
+    const w = castle.keepWidth;
+    const low = effectsLow();
+    const spots: { x: number; y: number; width: number }[] = [{ x: keep.x, y: keep.y + w * 0.55, width: w }];
+    for (const t of this.towerTops(player).slice(1)) spots.push({ x: t.x, y: t.y + t.width * 0.75, width: t.width });
+    if (castle.wall > 2) {
+      const wall = this.anchor(player, 'wall');
+      spots.push({ x: wall.x, y: wall.y + 4, width: w * 0.9 });
+    }
+    const fires = Math.min(spots.length, 1 + Math.min(burn, 4));
+    const heat = Math.min(burn, 4) / 4;
+    for (let i = 0; i < fires; i++) {
+      const s = spots[i]!;
+      // The Keep burns hardest; the others take turns so the field stays light.
+      if (i > 0 && Math.random() < (low ? 0.6 : 0.35)) continue;
+      const size = Math.min(70, s.width * (0.42 + heat * 0.18)) * (i === 0 ? 1 : 0.8);
+      // Outer flames: deep orange going to red and soot.
+      this.burst(s.x, s.y, { count: i === 0 && !low ? 3 : 1, texture: 'flame', ramp: [0xffb347, 0xff7a1a, 0xc8300a, 0x2a0500], speed: 1.1, angle: -Math.PI / 2, spread: 0.35, gravity: -0.045, size, life: 760, alpha: 0.85, area: { w: s.width * 0.75, h: 4 } });
+      // The hot heart: smaller, yellow-white, short-lived.
+      if (Math.random() < 0.7) this.burst(s.x, s.y + 3, { count: 1, texture: 'flame', ramp: [0xfff2c4, 0xffd060, 0xff8a20, 0x401000], speed: 0.6, angle: -Math.PI / 2, spread: 0.2, gravity: -0.03, size: size * 0.6, life: 440, alpha: 0.8, area: { w: s.width * 0.45, h: 2 } });
+      if (Math.random() < 0.35) this.burst(s.x, s.y - size * 0.25, { count: 1, texture: 'glow', color: 0xff7a24, speed: 0, gravity: 0, size: s.width * (2.4 + heat), life: 260, alpha: 0.22, grow: 1 });
+      if (Math.random() < (low ? 0.15 : 0.3)) {
+        this.burst(s.x, s.y - size * 0.4, { count: 1, texture: 'ember', ramp: [0xfff0b0, 0xffa030, 0xd83a08, 0x400800], speed: 2.4, angle: -Math.PI / 2, spread: 0.9, gravity: -0.025, size: 5 + Math.random() * 3, life: 1900, area: { w: s.width * 0.6, h: 6 }, wobble: 0.7, wind: 0.5, drag: 0.975 });
+      }
+      if (!low && Math.random() < 0.4) {
+        this.burst(s.x, s.y - size * 0.7, { count: 1, texture: 'smoke', ramp: [0x7a5034, 0x3a302a, 0x4a4642], speed: 1.1, angle: -Math.PI / 2, spread: 0.35, gravity: -0.02, size: s.width * 0.8, life: 2800, alpha: 0.5, wind: 0.7, area: { w: s.width * 0.4, h: 4 } });
+      }
+    }
+  }
+
+  /**
+   * One beat of a frozen castle: glints of light running over the ice, cold
+   * vapour sliding off the battlements and pooling in a mist at its foot,
+   * and a few frost crystals drifting down.
+   */
+  private frostTick(player: PlayerId): void {
+    const castle = this.castles[player];
+    const keep = this.anchor(player, 'keep');
+    const base = this.anchor(player, 'base');
+    const w = castle.keepWidth;
+    const low = effectsLow();
+    const tall = Math.max(10, base.y - keep.y);
+    if (Math.random() < 0.3) {
+      const x = keep.x + (Math.random() - 0.5) * w * 2.2;
+      const y = keep.y + Math.random() * tall * 0.9;
+      this.burst(x, y, { count: 1, texture: 'glint', color: [0xffffff, 0xd8f6ff], speed: 0, gravity: 0, size: 14 + Math.random() * 14, life: 650, alpha: 0.95, spin: 0.03 });
+    }
+    if (!low && Math.random() < 0.22) {
+      this.burst(base.x, base.y - 6, { count: 1, texture: 'smoke', color: 0xe4f6ff, speed: 0.45, angle: Math.random() < 0.5 ? 0 : Math.PI, spread: 0.5, gravity: 0.002, size: w * 1.2, life: 3600, alpha: 0.24, fadeIn: 0.35, grow: 1.008, area: { w: w * 2.6, h: 8 } });
+    }
+    if (!low && Math.random() < 0.18) {
+      const tops = this.towerTops(player);
+      const t = tops[(Math.random() * tops.length) | 0];
+      if (t) this.burst(t.x, t.y + t.width * 0.6, { count: 1, texture: 'smoke', color: 0xf0faff, speed: 0.2, angle: Math.PI / 2, spread: 0.6, gravity: 0.008, size: t.width * 0.6, life: 2200, alpha: 0.2, fadeIn: 0.3, area: { w: t.width * 0.8, h: 4 } });
+    }
+    if (Math.random() < 0.25) {
+      // Fine frost motes drifting down and twinkling.
+      this.burst(keep.x, keep.y + tall * 0.4, { count: 1, texture: 'ember', color: [0xffffff, 0xdff6ff], speed: 0.25, angle: Math.PI / 2, spread: 1, gravity: 0.005, size: 4 + Math.random() * 3, life: 2800, alpha: 0.9, area: { w: w * 2.4, h: tall * 0.9 }, wobble: 0.35, flicker: 0.3 });
     }
   }
 
