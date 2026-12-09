@@ -308,7 +308,6 @@ function troopAttack(e: Damage, ctx: FxContext, at: Point): Promise<void> | null
         onRoll: () => audio.sample('ariete-rueda', { pan: mid, gain: 0.9 }),
         onHit: (i) => {
           audio.sample(`ariete-golpe-${i + 1}`, { pan: dst, gain: 0.7 });
-          if (i === 0) field.shake(4);
         },
       });
     case 'zapadores':
@@ -359,7 +358,7 @@ function troopAttack(e: Damage, ctx: FxContext, at: Point): Promise<void> | null
       const play = field.shooter(from, to, 'trabuquete-disparo', { height: 230, fps: 24, releases: [29], tip: { x: 0.57, y: 0.03 } });
       if (!play) return null;
       audio.sample('trabuquete', { pan: src, gain: 0.9, delay: ms(150) });
-      return play.shots[0]!.then((p) => field.missile(p, at, 'stone', ms(900), Math.min(360, Math.abs(at.x - p.x) * 0.5), 1.8)).then(() => field.shake(12));
+      return play.shots[0]!.then((p) => field.missile(p, at, 'stone', ms(900), Math.min(360, Math.abs(at.x - p.x) * 0.5), 1.8));
     }
     case 'emboscada': {
       const fight = field.sapper(from, to, {
@@ -378,7 +377,6 @@ function troopAttack(e: Damage, ctx: FxContext, at: Point): Promise<void> | null
       if (!play) return null;
       return play.shots[0]!.then((p) => {
         audio.sample('balista', { pan: src, gain: 0.8 });
-        field.shake(4);
         return field.missile(p, at, 'spear', ms(300), Math.min(30, Math.abs(at.x - p.x) * 0.04));
       });
     }

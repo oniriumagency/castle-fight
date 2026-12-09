@@ -2203,7 +2203,6 @@ export class Battlefield {
       .then(() => {
         // The arm slams the crossbar, the frame jolts, and it bounces back a little.
         this.burst(pivot.x, pivot.y, { count: 6, texture: 'rubble', color: [0x6e4a2c, 0x8a6440], speed: 2, gravity: 0.3, size: 6, life: 700 });
-        this.shake(3);
         return this.tweens.run(520, (t) => place(TOP - 0.28 * Math.sin(t * Math.PI) * (1 - t * 0.5), 1, false), ease.linear);
       })
       .then(() => this.tweens.run(420, (t) => place(TOP - 0.14 * (1 - t), 1 - t, false), ease.linear))
@@ -2537,7 +2536,6 @@ export class Battlefield {
       this.ring(at.x, at.y, 0x8a6bff, 200 * k, 600, 0.9);
       this.burst(at.x, at.y, { count: 34, texture: 'spark', ramp: [0xffffff, 0x7fe8ff, 0x8a4dff], speed: 6, drag: 0.92, gravity: 0.05, size: 10 * k, life: 800 });
       this.burst(at.x, at.y, { count: 14, texture: 'smoke', blend: 'normal', color: 0x2a1c58, alpha: 0.55, grow: 1.03, speed: 1.6, size: 40 * k, life: 1300, gravity: -0.02 });
-      this.shake(9);
     });
   }
 
