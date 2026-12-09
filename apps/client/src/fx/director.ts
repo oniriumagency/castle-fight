@@ -461,6 +461,8 @@ export const fx = {
         if (e.wallLoss > 0) field.scar(target, 'wall', kind);
       }
       aftermath(field, at, field.anchor(target, 'base').y, lost, field.stoneColors(target));
+      // The camera feels heavy blows (the whole view moves together); the castle itself never budges.
+      if (lost >= 8) field.shake(Math.min(12, lost * 0.5));
       field.hitCastle(target, e.kind === 'piercing' ? 0xd0a0ff : 0xff9a7a, Math.min(1.5, lost / 10));
       if (big) {
         field.flash(0xffe0b0, 0.22, 240);
@@ -475,6 +477,7 @@ export const fx = {
     if (fell) {
       audio.play('keepFall', 0.5, { pan: p, delay: 200 });
       field.collapse(target);
+      field.shake(12);
     }
     await settle(ctx, target, () => field.animateCastle(target, heights.keep, heights.wall, ms(fell ? 900 : 420)));
   },
