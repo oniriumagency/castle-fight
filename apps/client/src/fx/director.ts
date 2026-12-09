@@ -364,7 +364,9 @@ function troopAttack(e: Damage, ctx: FxContext, at: Point): Promise<void> | null
         const speed = Math.hypot(p.vx ?? 0, p.vy ?? -1) || 1;
         const reach = Math.hypot(at.x - p.x, at.y - p.y) * 0.5;
         const ctrl = { x: p.x + ((p.vx ?? 0) / speed) * reach, y: p.y + ((p.vy ?? -1) / speed) * reach };
-        return field.missile(p, at, 'stone', ms(900), 0, (0.2 * 230 * (248 / 220)) / 30, ctrl);
+        // It flies on at the speed the sling gave it (a quadratic curve starts at 2·reach/time).
+        const flight = Math.max(700, Math.min(1400, (2 * reach) / Math.max(0.2, speed)));
+        return field.missile(p, at, 'stone', ms(flight), 0, (0.2 * 230 * (248 / 220)) / 30, ctrl);
       }).then(() => field.shake(12)); // camera only: the whole view jolts, not the castle
     }
     case 'emboscada': {

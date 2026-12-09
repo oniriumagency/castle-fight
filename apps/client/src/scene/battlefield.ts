@@ -1999,8 +1999,9 @@ export class Battlefield {
             ? { x: sling.pos.x, y: sling.pos.y, vx: (sling.pos.x - sling.prev.x) / 4, vy: (sling.pos.y - sling.prev.y) / 4 }
             : tip;
           resolvers[next++]!(shot);
-          if (load) load.visible = false;
           rope?.clear();
+          // The flying stone takes over from the next frame on: hide this one then, so there is no gap.
+          if (load) requestAnimationFrame(() => (load.visible = false));
         }
       }, ease.linear)
       .then(() => {
@@ -2040,6 +2041,7 @@ export class Battlefield {
     const size = (kind === 'stone' ? 30 : kind === 'spear' ? 86 : kind === 'javelin' ? 58 : kind === 'bolt' ? 40 : 44) * this.troopScale() * scale;
     const k = size / Math.max(1, texture.width);
     sprite.scale.set(k);
+    sprite.position.set(from.x, from.y);
     this.fxLayer.addChild(sprite);
     const cx = ctrl?.x ?? (from.x + to.x) / 2;
     const cy = ctrl?.y ?? (from.y + to.y) / 2 - lift;
