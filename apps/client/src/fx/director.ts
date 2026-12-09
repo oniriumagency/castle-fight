@@ -3,7 +3,7 @@ import { getCard } from '@cardcraft-castles/engine';
 import { animScale, settings } from '../app/settings';
 import { effectsLow } from '../app/quality';
 import type { Battlefield, ProjectileStyle } from '../scene/battlefield';
-import { TREBUCHET_STONE } from '../scene/battlefield';
+import { TREBUCHET_SLING } from '../scene/battlefield';
 import { heroColor, skyFor } from '../ui/theme';
 import { audio, FOOTSTEPS, type Cue } from './audio';
 
@@ -356,10 +356,16 @@ function troopAttack(e: Damage, ctx: FxContext, at: Point): Promise<void> | null
       return play.launch.then((p) => field.missile(p, at, 'stone', ms(760), Math.min(320, Math.abs(at.x - p.x) * 0.45)));
     }
     case 'trabuquete-colosal': {
-      const play = field.shooter(from, to, 'trabuquete-disparo', { height: 230, fps: 24, releases: [29], tip: { x: 0.57, y: 0.03 }, carry: { path: TREBUCHET_STONE, size: 0.13 } });
+      const play = field.shooter(from, to, 'trabuquete-disparo', { height: 230, fps: 24, releases: [29], tip: { x: 0.57, y: 0.03 }, carry: { ...TREBUCHET_SLING, size: 0.2, sling: 0.32 } });
       if (!play) return null;
       audio.sample('trabuquete', { pan: src, gain: 0.9, delay: ms(150) });
-      return play.shots[0]!.then((p) => field.missile(p, at, 'stone', ms(900), Math.min(360, Math.abs(at.x - p.x) * 0.5), 1.8)).then(() => field.shake(12)); // camera only: the whole view jolts, not the castle
+      return play.shots[0]!.then((p) => {
+        // The stone leaves the sling along its swing, then falls on the castle.
+        const speed = Math.hypot(p.vx ?? 0, p.vy ?? -1) || 1;
+        const reach = Math.hypot(at.x - p.x, at.y - p.y) * 0.5;
+        const ctrl = { x: p.x + ((p.vx ?? 0) / speed) * reach, y: p.y + ((p.vy ?? -1) / speed) * reach };
+        return field.missile(p, at, 'stone', ms(900), 0, (0.2 * 230 * (248 / 220)) / 30, ctrl);
+      }).then(() => field.shake(12)); // camera only: the whole view jolts, not the castle
     }
     case 'emboscada': {
       const fight = field.sapper(from, to, {

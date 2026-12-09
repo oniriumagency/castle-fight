@@ -304,8 +304,14 @@ interface CatapultKit {
 /** Where the pieces meet, in px of the base texture (from `catapulta.py`). */
 const CATAPULT = { pivotInBase: { x: 305.5, y: 34.2 }, armPivot: { x: 209.3, y: 14 }, stoneInArm: { x: 18, y: -6 }, cocked: -0.36 };
 
-/** Where the trebuchet's stone rides, frame by frame until the release (fractions of the frame, from `hoja-trabuquete.py`). */
-export const TREBUCHET_STONE: [number, number][] = [[0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.409, 0.879], [0.365, 0.872], [0.319, 0.855], [0.238, 0.686], [0.230, 0.623], [0.230, 0.555], [0.242, 0.482], [0.258, 0.395], [0.286, 0.327], [0.323, 0.259], [0.294, 0.186], [0.359, 0.055], [0.476, 0.091], [0.524, 0.050], [0.569, 0.027]];
+/**
+ * The trebuchet's sling: where the arm's end is, frame by frame until the release (fractions of
+ * the frame, from `hoja-trabuquete.py`), and where its stone rests on the ground at the start.
+ */
+export const TREBUCHET_SLING = {
+  tip: [[0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.315, 0.859], [0.290, 0.859], [0.278, 0.845], [0.238, 0.686], [0.230, 0.623], [0.230, 0.555], [0.242, 0.482], [0.258, 0.395], [0.286, 0.327], [0.323, 0.259], [0.330, 0.160], [0.359, 0.055], [0.476, 0.091], [0.524, 0.050], [0.569, 0.027], [0.601, 0.018]] as [number, number][],
+  rest: [0.44, 0.87] as [number, number],
+};
 
 const spriteUrl = (file: string): string => `${import.meta.env.BASE_URL}sprites/${file}.webp`;
 
@@ -1902,8 +1908,8 @@ export class Battlefield {
     from: PlayerId,
     to: PlayerId,
     name: UnitSheetName,
-    o: { height: number; fps: number; releases: number[]; tip: { x: number; y: number }; carry?: { path: [number, number][]; size: number } },
-  ): { shots: Promise<{ x: number; y: number }>[]; done: Promise<void> } | null {
+    o: { height: number; fps: number; releases: number[]; tip: { x: number; y: number }; carry?: { tip: [number, number][]; rest: [number, number]; size: number; sling: number } },
+  ): { shots: Promise<{ x: number; y: number; vx?: number; vy?: number }>[]; done: Promise<void> } | null {
     o = { ...o, height: o.height * this.troopScale() };
     const sheet = this.units[name];
     if (!sheet) return null;
@@ -1915,40 +1921,93 @@ export class Battlefield {
     const frames = sheet.body.length;
     const ms = (frames / o.fps) * 1000;
     const tip = { x: x + dir * (o.tip.x - 0.5) * w, y: y - (1 - o.tip.y) * o.height };
-    const resolvers: ((p: { x: number; y: number }) => void)[] = [];
-    const shots = o.releases.map((_, i) => new Promise<{ x: number; y: number }>((r) => (resolvers[i] = r)));
+    const resolvers: ((p: { x: number; y: number; vx?: number; vy?: number }) => void)[] = [];
+    const shots = o.releases.map((_, i) => new Promise<{ x: number; y: number; vx?: number; vy?: number }>((r) => (resolvers[i] = r)));
     let next = 0;
-    // A load it carries until the shot (the trebuchet's stone), drawn over the frames.
+    // A load it slings (the trebuchet's stone): it hangs from the arm's end on a rope and swings
+    // with real pendulum physics, so it whips up and over the way a trebuchet's does.
     const carryTex = o.carry ? this.catapultKit?.stone ?? this.textures.rubble : null;
     const load = carryTex ? new Sprite(carryTex) : null;
+    const rope = load ? new Graphics() : null;
     const at = (p: [number, number]) => ({ x: x + dir * (p[0] - 0.5) * w, y: y - (1 - p[1]) * o.height });
-    if (load && o.carry) {
+    const sling = o.carry
+      ? (() => {
+          const tips = o.carry.tip;
+          const tipAt = (fr: number) => {
+            const i = Math.max(0, Math.min(tips.length - 1, fr));
+            const a = at(tips[Math.floor(i)]!);
+            const b = at(tips[Math.min(tips.length - 1, Math.floor(i) + 1)]!);
+            const u = i - Math.floor(i);
+            return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+          };
+          const pos = at(o.carry.rest);
+          const radius = (o.carry.size * w) / 2;
+          pos.y = Math.min(pos.y, y - radius);
+          // The rope is slack at first: the stone stays put until the rising arm pulls it taut.
+          const t0 = tipAt(0);
+          const length = Math.max(Math.hypot(pos.x - t0.x, pos.y - t0.y), o.carry.sling * o.height);
+          return { tipAt, pos, prev: { ...pos }, length, radius, clock: 0 };
+        })()
+      : null;
+    if (load && rope && o.carry) {
       load.anchor.set(0.5);
       load.scale.set((o.carry.size * w) / Math.max(1, carryTex!.width));
-      this.fxLayer.addChild(load);
+      this.fxLayer.addChild(rope, load);
     }
+    const msPerFrame = 1000 / o.fps;
+    let last = 0;
     this.burst(x, y - 4, { count: 5, texture: 'smoke', color: 0xa89070, speed: 1.2, spread: Math.PI * 0.8, gravity: -0.01, size: o.height * 0.7, life: 800, alpha: 0.45 });
     const done = this.tweens
       .run(ms, (t) => {
         const f = Math.min(frames - 1, Math.floor(t * frames));
-        const shot = o.carry && load && next < o.releases.length && f >= o.releases[next]! ? at(o.carry.path[o.carry.path.length - 1]!) : tip;
-        while (next < o.releases.length && f >= o.releases[next]!) resolvers[next++]!(shot);
         const alpha = Math.min(1, t * ms / 160, (1 - t) * ms / 220);
         actor.show(f, x, y, alpha);
-        if (load && o.carry) {
-          const p = o.carry.path[f];
-          load.visible = p !== undefined && next === 0;
-          if (p) {
-            const q = at(p);
-            load.position.set(q.x, q.y);
+        if (sling && load && rope) {
+          // Verlet steps of 4 ms: gravity, a rope that only pulls when taut, and the ground.
+          const now = t * ms;
+          const g = 0.0026 * (o.height / 230);
+          for (let clock = last; clock < now; clock += 4) {
+            const h = Math.min(4, now - clock);
+            const tp = sling.tipAt((clock + h) / msPerFrame);
+            const vx = (sling.pos.x - sling.prev.x) * 0.998;
+            const vy = (sling.pos.y - sling.prev.y) * 0.998;
+            sling.prev = { ...sling.pos };
+            sling.pos.x += vx;
+            sling.pos.y += vy + g * h * h;
+            const dx = sling.pos.x - tp.x;
+            const dy = sling.pos.y - tp.y;
+            const d = Math.hypot(dx, dy);
+            if (d > sling.length) {
+              sling.pos.x = tp.x + (dx / d) * sling.length;
+              sling.pos.y = tp.y + (dy / d) * sling.length;
+            }
+            if (sling.pos.y > y - sling.radius) {
+              sling.pos.y = y - sling.radius;
+              sling.prev.x = sling.pos.x - (sling.pos.x - sling.prev.x) * 0.6;
+            }
+          }
+          last = now;
+          if (next === 0) {
+            const tp = sling.tipAt(now / msPerFrame);
+            rope.clear().moveTo(tp.x, tp.y).lineTo(sling.pos.x, sling.pos.y).stroke({ color: 0x3a2a1c, width: Math.max(1.5, o.height * 0.012), alpha });
+            load.position.set(sling.pos.x, sling.pos.y);
             load.alpha = alpha;
           }
+        }
+        while (next < o.releases.length && f >= o.releases[next]!) {
+          const shot = sling
+            ? { x: sling.pos.x, y: sling.pos.y, vx: (sling.pos.x - sling.prev.x) / 4, vy: (sling.pos.y - sling.prev.y) / 4 }
+            : tip;
+          resolvers[next++]!(shot);
+          if (load) load.visible = false;
+          rope?.clear();
         }
       }, ease.linear)
       .then(() => {
         while (next < resolvers.length) resolvers[next++]!(tip);
         actor.destroy();
         load?.destroy();
+        rope?.destroy();
       });
     return { shots, done };
   }
@@ -1974,7 +2033,7 @@ export class Battlefield {
    * Flies a missile on an arc from `from` to `to` (`lift` px above the
    * straight line at mid-flight), turned along its path. Resolves on landing.
    */
-  missile(from: { x: number; y: number }, to: { x: number; y: number }, kind: 'arrow' | 'bolt' | 'javelin' | 'spear' | 'stone', ms: number, lift: number, scale = 1): Promise<void> {
+  missile(from: { x: number; y: number }, to: { x: number; y: number }, kind: 'arrow' | 'bolt' | 'javelin' | 'spear' | 'stone', ms: number, lift: number, scale = 1, ctrl?: { x: number; y: number }): Promise<void> {
     const texture = kind === 'stone' ? this.catapultKit?.stone ?? this.textures.rubble : this.missileTexture(kind);
     const sprite = new Sprite(texture);
     sprite.anchor.set(kind === 'stone' ? 0.5 : 0.85, 0.5);
@@ -1982,8 +2041,8 @@ export class Battlefield {
     const k = size / Math.max(1, texture.width);
     sprite.scale.set(k);
     this.fxLayer.addChild(sprite);
-    const cx = (from.x + to.x) / 2;
-    const cy = (from.y + to.y) / 2 - lift;
+    const cx = ctrl?.x ?? (from.x + to.x) / 2;
+    const cy = ctrl?.y ?? (from.y + to.y) / 2 - lift;
     let prev = from;
     let tick = 0;
     return this.tweens
