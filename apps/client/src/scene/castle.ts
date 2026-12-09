@@ -397,9 +397,7 @@ export class Castle extends Container {
   /** Light of the sky and the battle event on the castle (a multiply tint). */
   private ambient = 0xffffff;
   private hitLeft = 0;
-  private kick = 0;
-  private kickPhase = 0;
-  private quake = 0;
+  private hitTotal = 260;
   /** A while of shining light (an ultimate fired from this castle). */
   private radiance: { color: number; left: number; total: number } | null = null;
   private radianceFilter: ColorMatrixFilter | null = null;
@@ -626,8 +624,6 @@ export class Castle extends Container {
   setHeights(keep: number, wall: number): void {
     const k = Math.max(0, keep);
     const w = Math.max(0, wall);
-    // Stones shudder while the castle loses height.
-    if (k < this.keepValue - 0.01 || w < this.wallValue - 0.01) this.quake = Math.min(1, this.quake + 0.35);
     this.keepValue = k;
     this.wallValue = w;
     this.redraw();
@@ -765,12 +761,11 @@ export class Castle extends Container {
     if (this.hitLeft <= 0) this.tint = color;
   }
 
-  /** Flash of colour and a small recoil when struck. */
+  /** Flash of colour when struck. Stone does not budge: the dust, rubble and scars tell the hit. */
   hit(color: number, power = 1): void {
     this.hitColor = color;
-    this.hitLeft = 260;
-    this.kick = Math.min(10, 3 + power * 5);
-    this.kickPhase = 0;
+    this.hitLeft = Math.round(220 + Math.min(1.5, power) * 80);
+    this.hitTotal = this.hitLeft;
   }
 
   /** The whole castle shines, pulsing in `color`, for `ms` (its hero just fired the ultimate). */
@@ -906,27 +901,12 @@ export class Castle extends Container {
   tick(dt: number, calm = false): void {
     if (this.hitLeft > 0) {
       this.hitLeft = Math.max(0, this.hitLeft - dt);
-      const k = this.hitLeft / 260;
+      const k = this.hitLeft / this.hitTotal;
       const c = this.hitColor;
       const a = this.ambient;
       const ch = (shift: number): number => Math.round(((255 + (((c >> shift) & 255) - 255) * k) * ((a >> shift) & 255)) / 255) << shift;
       this.tint = ch(16) | ch(8) | ch(0);
     }
-    let x = 0;
-    if (this.kick > 0.05) {
-      this.kickPhase += dt * 0.05;
-      x = -this.facing * this.kick * Math.cos(this.kickPhase);
-      this.kick *= 0.86;
-    } else {
-      this.kick = 0;
-    }
-    if (this.quake > 0.02 && !calm) {
-      x += (Math.random() - 0.5) * this.quake * 2.4;
-      this.quake *= 0.9;
-    } else {
-      this.quake = 0;
-    }
-    this.x = x;
     this.sceneryBack.visible = this.sceneryFront.visible = this.visible;
     for (const s of this.scars) if (s.age < 1) s.sprite.alpha = s.age = Math.min(1, s.age + dt / 220);
     this.tickScaffold('keep', dt);

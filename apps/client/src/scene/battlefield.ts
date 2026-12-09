@@ -449,6 +449,8 @@ export class Battlefield {
   onAmbient: ((kind: 'thunder') => void) | null = null;
   private trauma = 0;
   private shakeTime = 0;
+  /** A ground tremor (Terremoto): time left, its length and its size in px. */
+  private tremorState: { left: number; total: number; amp: number; t: number } | null = null;
   private slowFrames = 0;
   private lightningTimer = 4000;
   private mood: SkyMood = DEFAULT_SKY;
@@ -1120,6 +1122,16 @@ export class Battlefield {
   shake(power = 8): void {
     if (!settings.get().screenShake || settings.get().reducedMotion) return;
     this.trauma = Math.min(1, this.trauma + power / 24);
+  }
+
+  /**
+   * The ground trembles under everything for `ms`: a low, quick rumble of a
+   * few pixels that swells and dies away, mostly up and down. Only for an
+   * earthquake: a hit on a castle never moves it.
+   */
+  tremor(ms = 1800, amp = 2.5): void {
+    if (!settings.get().screenShake || settings.get().reducedMotion) return;
+    this.tremorState = { left: ms, total: ms, amp, t: 0 };
   }
 
   flash(color = 0xffffff, alpha = 0.35, ms = 260): void {
@@ -2952,16 +2964,34 @@ export class Battlefield {
     this.updateAuras(dt);
     this.updateWeather(dt);
     // Camera shake: smooth noise scaled by trauma squared.
+    let wx = 0;
+    let wy = 0;
     if (this.trauma > 0.001) {
       this.shakeTime += dt * 0.045;
       const amount = this.trauma * this.trauma * 26;
       const n = (a: number, b: number): number => Math.sin(this.shakeTime * a + b) * 0.6 + Math.sin(this.shakeTime * a * 2.3 + b * 1.7) * 0.4;
-      this.world.position.set(n(1.9, 0.3) * amount, n(2.3, 4.1) * amount * 0.8);
+      wx = n(1.9, 0.3) * amount;
+      wy = n(2.3, 4.1) * amount * 0.8;
       this.trauma = Math.max(0, this.trauma - dt * 0.0016);
-    } else if (this.world.x || this.world.y) {
-      this.world.position.set(0, 0);
+    } else {
       this.trauma = 0;
     }
+    const q = this.tremorState;
+    if (q) {
+      q.left -= dt;
+      q.t += dt;
+      if (q.left <= 0) this.tremorState = null;
+      else {
+        // Swells in over the first fifth, fades over the rest; two close
+        // frequencies beat against each other like a real rumble.
+        const p = 1 - q.left / q.total;
+        const env = Math.min(1, p / 0.2) * (1 - Math.max(0, (p - 0.2) / 0.8)) ** 1.5;
+        const t = q.t * 0.001;
+        wy += (Math.sin(t * 2 * Math.PI * 9) * 0.6 + Math.sin(t * 2 * Math.PI * 13.7 + 1.3) * 0.4) * q.amp * env;
+        wx += Math.sin(t * 2 * Math.PI * 7.3 + 0.7) * q.amp * 0.45 * env;
+      }
+    }
+    if (wx || wy || this.world.x || this.world.y) this.world.position.set(wx, wy);
   }
 
   /** Drops to low effects for the visit if frames keep running long. */
