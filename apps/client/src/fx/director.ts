@@ -3,6 +3,7 @@ import { getCard } from '@cardcraft-castles/engine';
 import { animScale, settings } from '../app/settings';
 import { effectsLow } from '../app/quality';
 import type { Battlefield, ProjectileStyle } from '../scene/battlefield';
+import { TREBUCHET_STONE } from '../scene/battlefield';
 import { heroColor, skyFor } from '../ui/theme';
 import { audio, FOOTSTEPS, type Cue } from './audio';
 
@@ -355,10 +356,10 @@ function troopAttack(e: Damage, ctx: FxContext, at: Point): Promise<void> | null
       return play.launch.then((p) => field.missile(p, at, 'stone', ms(760), Math.min(320, Math.abs(at.x - p.x) * 0.45)));
     }
     case 'trabuquete-colosal': {
-      const play = field.shooter(from, to, 'trabuquete-disparo', { height: 230, fps: 24, releases: [29], tip: { x: 0.57, y: 0.03 } });
+      const play = field.shooter(from, to, 'trabuquete-disparo', { height: 230, fps: 24, releases: [29], tip: { x: 0.57, y: 0.03 }, carry: { path: TREBUCHET_STONE, size: 0.13 } });
       if (!play) return null;
       audio.sample('trabuquete', { pan: src, gain: 0.9, delay: ms(150) });
-      return play.shots[0]!.then((p) => field.missile(p, at, 'stone', ms(900), Math.min(360, Math.abs(at.x - p.x) * 0.5), 1.8));
+      return play.shots[0]!.then((p) => field.missile(p, at, 'stone', ms(900), Math.min(360, Math.abs(at.x - p.x) * 0.5), 1.8)).then(() => field.shake(12)); // camera only: the whole view jolts, not the castle
     }
     case 'emboscada': {
       const fight = field.sapper(from, to, {

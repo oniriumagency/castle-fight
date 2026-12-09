@@ -304,6 +304,9 @@ interface CatapultKit {
 /** Where the pieces meet, in px of the base texture (from `catapulta.py`). */
 const CATAPULT = { pivotInBase: { x: 305.5, y: 34.2 }, armPivot: { x: 209.3, y: 14 }, stoneInArm: { x: 18, y: -6 }, cocked: -0.36 };
 
+/** Where the trebuchet's stone rides, frame by frame until the release (fractions of the frame, from `hoja-trabuquete.py`). */
+export const TREBUCHET_STONE: [number, number][] = [[0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.440, 0.885], [0.409, 0.879], [0.365, 0.872], [0.319, 0.855], [0.238, 0.686], [0.230, 0.623], [0.230, 0.555], [0.242, 0.482], [0.258, 0.395], [0.286, 0.327], [0.323, 0.259], [0.294, 0.186], [0.359, 0.055], [0.476, 0.091], [0.524, 0.050], [0.569, 0.027]];
+
 const spriteUrl = (file: string): string => `${import.meta.env.BASE_URL}sprites/${file}.webp`;
 
 async function loadUnitSheet(name: UnitSheetName): Promise<UnitSheet | null> {
@@ -1895,7 +1898,12 @@ export class Battlefield {
    * plays its shot. Each of `shots` resolves at a release with the point the
    * missile leaves from; `done` when the shooter has gone. Null while loading.
    */
-  shooter(from: PlayerId, to: PlayerId, name: UnitSheetName, o: { height: number; fps: number; releases: number[]; tip: { x: number; y: number } }): { shots: Promise<{ x: number; y: number }>[]; done: Promise<void> } | null {
+  shooter(
+    from: PlayerId,
+    to: PlayerId,
+    name: UnitSheetName,
+    o: { height: number; fps: number; releases: number[]; tip: { x: number; y: number }; carry?: { path: [number, number][]; size: number } },
+  ): { shots: Promise<{ x: number; y: number }>[]; done: Promise<void> } | null {
     o = { ...o, height: o.height * this.troopScale() };
     const sheet = this.units[name];
     if (!sheet) return null;
@@ -1910,17 +1918,37 @@ export class Battlefield {
     const resolvers: ((p: { x: number; y: number }) => void)[] = [];
     const shots = o.releases.map((_, i) => new Promise<{ x: number; y: number }>((r) => (resolvers[i] = r)));
     let next = 0;
+    // A load it carries until the shot (the trebuchet's stone), drawn over the frames.
+    const carryTex = o.carry ? this.catapultKit?.stone ?? this.textures.rubble : null;
+    const load = carryTex ? new Sprite(carryTex) : null;
+    const at = (p: [number, number]) => ({ x: x + dir * (p[0] - 0.5) * w, y: y - (1 - p[1]) * o.height });
+    if (load && o.carry) {
+      load.anchor.set(0.5);
+      load.scale.set((o.carry.size * w) / Math.max(1, carryTex!.width));
+      this.fxLayer.addChild(load);
+    }
     this.burst(x, y - 4, { count: 5, texture: 'smoke', color: 0xa89070, speed: 1.2, spread: Math.PI * 0.8, gravity: -0.01, size: o.height * 0.7, life: 800, alpha: 0.45 });
     const done = this.tweens
       .run(ms, (t) => {
         const f = Math.min(frames - 1, Math.floor(t * frames));
-        while (next < o.releases.length && f >= o.releases[next]!) resolvers[next++]!(tip);
+        const shot = o.carry && load && next < o.releases.length && f >= o.releases[next]! ? at(o.carry.path[o.carry.path.length - 1]!) : tip;
+        while (next < o.releases.length && f >= o.releases[next]!) resolvers[next++]!(shot);
         const alpha = Math.min(1, t * ms / 160, (1 - t) * ms / 220);
         actor.show(f, x, y, alpha);
+        if (load && o.carry) {
+          const p = o.carry.path[f];
+          load.visible = p !== undefined && next === 0;
+          if (p) {
+            const q = at(p);
+            load.position.set(q.x, q.y);
+            load.alpha = alpha;
+          }
+        }
       }, ease.linear)
       .then(() => {
         while (next < resolvers.length) resolvers[next++]!(tip);
         actor.destroy();
+        load?.destroy();
       });
     return { shots, done };
   }
