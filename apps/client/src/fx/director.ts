@@ -215,6 +215,28 @@ function impact(field: Battlefield, at: Point, lost: number, color: number, styl
   if (big) field.burst(at.x, at.y + 40, { count: 8, texture: 'smoke', ramp: [0x8a7660, 0x5c5246, 0x4a4440], speed: 2.2, gravity: -0.015, size: 90, life: 2400, alpha: 0.55, wind: 0.4 });
 }
 
+/**
+ * What a struck stone wall does after the blow, since it does not move: grit
+ * and small stones keep trickling down its face from the hole for a moment,
+ * and a curtain of stone dust slides down and settles at its foot.
+ */
+function aftermath(field: Battlefield, at: Point, groundY: number, lost: number, stones?: number[]): void {
+  if (lost <= 0) return;
+  const drops = Math.min(7, 2 + Math.round(lost / 3));
+  for (let i = 0; i < drops; i++) {
+    setTimeout(
+      () => field.burst(at.x + (Math.random() - 0.5) * 18, at.y + 6 + Math.random() * 10, { count: 2 + Math.round(Math.random() * 2), texture: 'rubble', color: stones, speed: 0.4, angle: Math.PI / 2, spread: 0.5, gravity: 0.28, size: 4 + Math.random() * 3, life: 1300 }),
+      140 + i * (110 + Math.random() * 90),
+    );
+  }
+  // Dust pouring out of the hole, heavier than air: it sinks along the wall.
+  field.burst(at.x, at.y + 8, { count: 2 + Math.round(lost / 6), texture: 'smoke', ramp: [0xc8b498, 0x9c8a72], speed: 0.5, angle: Math.PI / 2, spread: 0.6, gravity: 0.012, size: 30 + lost, life: 1600, alpha: 0.35, fadeIn: 0.2, wind: 0.15 });
+  if (lost >= 6 && !effectsLow()) {
+    const fall = Math.max(0, groundY - at.y);
+    setTimeout(() => field.burst(at.x, groundY - 4, { count: 3, texture: 'smoke', color: 0xa89878, speed: 0.9, angle: -Math.PI / 2, spread: 2.6, gravity: -0.004, size: 50 + lost * 1.5, life: 1500, alpha: 0.35, area: { w: 40, h: 6 } }), Math.min(700, 250 + fall * 1.2));
+  }
+}
+
 const FIRE_RAMP = [0xfff2c4, 0xffb446, 0xff5a12, 0x2a0500];
 const EMBER_RAMP = [0xfff0b0, 0xffa030, 0xc8340a, 0x300600];
 const SOOT_RAMP = [0x6e4a30, 0x332b26, 0x4a4642];
@@ -438,7 +460,9 @@ export const fx = {
         if (e.keepLoss > 0) field.scar(target, 'keep', kind);
         if (e.wallLoss > 0) field.scar(target, 'wall', kind);
       }
-      field.shake(Math.min(20, 3 + lost * 0.75));
+      aftermath(field, at, field.anchor(target, 'base').y, lost, field.stoneColors(target));
+      // The camera feels heavy blows (the whole view moves together); the castle itself never budges.
+      if (lost >= 8) field.shake(Math.min(12, lost * 0.5));
       field.hitCastle(target, e.kind === 'piercing' ? 0xd0a0ff : 0xff9a7a, Math.min(1.5, lost / 10));
       if (big) {
         field.flash(0xffe0b0, 0.22, 240);
@@ -453,7 +477,7 @@ export const fx = {
     if (fell) {
       audio.play('keepFall', 0.5, { pan: p, delay: 200 });
       field.collapse(target);
-      field.shake(24);
+      field.shake(12);
     }
     await settle(ctx, target, () => field.animateCastle(target, heights.keep, heights.wall, ms(fell ? 900 : 420)));
   },
@@ -613,7 +637,6 @@ export const fx = {
       void field.projectile({ x: hit.x + (side === 0 ? 1 : -1) * 150, y: -40 }, hit, 0xbff3ff, ms(340), 'frost').then(() => {
         iceShatter(field, hit, 1.2);
         field.hitCastle(side, 0xa0e8ff, 0.35);
-        field.shake(4);
       });
       await wait(240);
     } else if (kind === 'rust') {
@@ -787,7 +810,8 @@ export const fx = {
       case 'terremoto':
         // Kept light: on a console (Edge on Xbox) the old dust clouds, big
         // and growing, overloaded the GPU and blanked the screen.
-        for (let i = 0; i < 4; i++) setTimeout(() => field.shake(12), i * 260);
+        // The ground itself rumbles, softly: a few pixels, swelling and dying away.
+        field.tremor(ms(1900), 2.5);
         for (const side of sides) {
           const base = field.anchor(side, 'base');
           if (!effectsLow()) field.burst(base.x, base.y - 6, { count: 8, texture: 'smoke', color: 0xa08460, speed: 2, spread: Math.PI * 0.9, gravity: -0.01, size: 70, life: 1800, alpha: 0.55, grow: 1.006, area: { w: 160, h: 10 } });
