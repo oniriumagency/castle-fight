@@ -1,4 +1,4 @@
-import { Application, Assets, Container, Graphics, Rectangle, Sprite, Texture, TilingSprite } from 'pixi.js';
+import { Application, Assets, Container, Graphics, MeshRope, Point, Rectangle, Sprite, Texture, TilingSprite } from 'pixi.js';
 import { DEFAULT_RULES, type PlayerId, type Resource } from '@cardcraft-castles/engine';
 import { consoleBrowser, density, effectsLow, particleBudget, reportSlowFrames } from '../app/quality';
 import { settings } from '../app/settings';
@@ -264,6 +264,88 @@ async function loadRunner(res: Resource): Promise<RunnerSheet | null> {
   }
 }
 
+/**
+ * Troops and siege engines of the attack cards, cut from generated videos by
+ * `animaciones-cartas/sprites/herramientas/hojas.py` (the catapult, `catapulta.py`): frames in a grid of
+ * `cols` per row, and a second sheet with only the clothes, in grey, to tint
+ * with the castle's flag colour.
+ */
+const UNIT_SHEETS = {
+  'escaramuza-carrera': { frames: 24, cols: 24 },
+  'lancero-carrera': { frames: 31, cols: 25 },
+  'caballero-galope': { frames: 22, cols: 19 },
+  'ariete-rueda': { frames: 20, cols: 15 },
+  'ariete-golpe': { frames: 71, cols: 15 },
+  'jinete-galope': { frames: 29, cols: 24 },
+  'jinete-lanza': { frames: 37, cols: 24 },
+  'zapador-pico': { frames: 59, cols: 31 },
+  'arquero-salva': { frames: 78, cols: 32 },
+  'ballestero-disparo': { frames: 33, cols: 21 },
+  'balista-disparo': { frames: 48, cols: 17 },
+  'emboscada-tajo': { frames: 72, cols: 22 },
+  'trabuquete-disparo': { frames: 77, cols: 16 },
+} as const;
+export type UnitSheetName = keyof typeof UNIT_SHEETS;
+
+interface UnitSheet {
+  body: Texture[];
+  cloth: Texture[];
+  /** Width over height of one frame. */
+  aspect: number;
+}
+
+/** The catapult in pieces (Catapulta): the frame with its crewman, the throwing arm and its stone. */
+interface CatapultKit {
+  base: Texture;
+  cloth: Texture;
+  arm: Texture;
+  stone: Texture;
+}
+/** Where the pieces meet, in px of the base texture (from `catapulta.py`). */
+const CATAPULT = { pivotInBase: { x: 305.5, y: 34.2 }, armPivot: { x: 209.3, y: 14 }, stoneInArm: { x: 18, y: -6 }, cocked: -0.36 };
+
+/**
+ * The trebuchet's sling: where the arm's end is, frame by frame until the release (fractions of
+ * the frame, from `hoja-trabuquete.py`), and where its stone rests on the ground at the start.
+ */
+export const TREBUCHET_SLING = {
+  tip: [[0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.335, 0.859], [0.315, 0.859], [0.290, 0.859], [0.278, 0.845], [0.238, 0.686], [0.230, 0.623], [0.230, 0.555], [0.242, 0.482], [0.258, 0.395], [0.286, 0.327], [0.323, 0.259], [0.330, 0.160], [0.359, 0.055], [0.476, 0.091], [0.524, 0.050], [0.569, 0.027], [0.601, 0.018]] as [number, number][],
+  rest: [0.44, 0.87] as [number, number],
+};
+
+const spriteUrl = (file: string): string => `${import.meta.env.BASE_URL}sprites/${file}.webp`;
+
+async function loadUnitSheet(name: UnitSheetName): Promise<UnitSheet | null> {
+  const { frames, cols } = UNIT_SHEETS[name];
+  try {
+    const [body, cloth] = await Promise.all([Assets.load<Texture>(spriteUrl(name)), Assets.load<Texture>(spriteUrl(`${name}-ropa`))]);
+    if (!body?.width || !cloth?.width) return null;
+    const rows = Math.ceil(frames / cols);
+    const w = body.width / cols;
+    const h = body.height / rows;
+    const cut = (sheet: Texture): Texture[] =>
+      Array.from({ length: frames }, (_, i) => new Texture({ source: sheet.source, frame: new Rectangle((i % cols) * w, Math.floor(i / cols) * h, w, h) }));
+    return { body: cut(body), cloth: cut(cloth), aspect: w / h };
+  } catch {
+    return null;
+  }
+}
+
+async function loadCatapult(): Promise<CatapultKit | null> {
+  try {
+    const [base, cloth, arm, stone] = await Promise.all(['catapulta-base', 'catapulta-base-ropa', 'catapulta-brazo', 'catapulta-piedra'].map((f) => Assets.load<Texture>(spriteUrl(f))));
+    return base?.width && cloth?.width && arm?.width && stone?.width ? { base, cloth, arm, stone } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One troop on the field: its body and its clothes in the flag colour, standing on its feet. */
+interface Actor {
+  show(frame: number, x: number, y: number, alpha?: number): void;
+  destroy(): void;
+}
+
 async function loadArt(path: string): Promise<Texture | null> {
   try {
     const texture = await trackArt(Assets.load<Texture>({ src: artUrl(path), parser: 'loadTextures' }));
@@ -390,6 +472,10 @@ export class Battlefield {
 
   /** Each worker's run cycle, once loaded (until then Motín draws a silhouette). */
   private runners: Partial<Record<Resource, RunnerSheet>> = {};
+  /** Troops of the attack cards, once loaded (until then those cards fall back to their projectiles). */
+  private units: Partial<Record<UnitSheetName, UnitSheet>> = {};
+  private catapultKit: CatapultKit | null = null;
+  private ribbons = new Map<number, Texture>();
 
   constructor(private readonly app: Application) {
     this.tweens = new Tweens(app.ticker);
@@ -398,6 +484,15 @@ export class Battlefield {
         if (sheet) this.runners[res] = sheet;
       });
     }
+    // The troops of the attack cards load a moment later, behind the castles and the art.
+    setTimeout(() => {
+      for (const name of Object.keys(UNIT_SHEETS) as UnitSheetName[]) {
+        void loadUnitSheet(name).then((sheet) => {
+          if (sheet) this.units[name] = sheet;
+        });
+      }
+      void loadCatapult().then((kit) => (this.catapultKit = kit));
+    }, 2500);
     this.textures = {
       glow: particleTexture(),
       rubble: rubbleTexture(),
@@ -1694,6 +1789,530 @@ export class Battlefield {
       });
   }
 
+  // ── Troops and siege engines of the attack cards ────────────────────────
+
+  /**
+   * The x where troops from `from` reach castle `target`: its Wall (or ring)
+   * when it faces them, else the side of its Keep. Also where they leave
+   * their own castle, with the two swapped.
+   */
+  private frontOf(target: PlayerId, from: PlayerId): number {
+    const base = this.anchor(target, 'base');
+    const dir = base.x >= this.anchor(from, 'base').x ? 1 : -1;
+    const castle = this.castles[target]!;
+    const edge = castle.frontX();
+    if (edge !== null && castle.facing === -dir) return edge + this.world.x;
+    return base.x - dir * (castle.bodies()?.keep.w ?? 60) * 0.55;
+  }
+
+  /** Direction (1 right, -1 left) from one castle to another. */
+  private heading(from: PlayerId, to: PlayerId): 1 | -1 {
+    return this.anchor(to, 'base').x >= this.anchor(from, 'base').x ? 1 : -1;
+  }
+
+  /** Where feet stand in front of a castle. */
+  private feet(player: PlayerId): number {
+    return this.anchor(player, 'base').y + 8;
+  }
+
+  /** Troops grow with the castles: sizes are given for a Keep 80 px wide. */
+  private troopScale(): number {
+    const w = this.castles[0]?.bodies()?.keep.w ?? 80;
+    return Math.max(0.6, Math.min(1.5, w / 80));
+  }
+
+  private actor(sheet: UnitSheet, player: PlayerId, height: number, dir: 1 | -1): Actor {
+    const body = new Sprite(sheet.body[0]);
+    const cloth = new Sprite(sheet.cloth[0]);
+    cloth.tint = this.castles[player]?.banner ?? 0xffffff;
+    for (const s of [body, cloth]) {
+      s.anchor.set(0.5, 1);
+      this.fxLayer.addChild(s);
+    }
+    const k = height / Math.max(1, sheet.body[0]!.height);
+    const last = sheet.body.length - 1;
+    return {
+      show(frame, x, y, alpha = 1) {
+        const i = Math.max(0, Math.min(last, frame));
+        body.texture = sheet.body[i]!;
+        cloth.texture = sheet.cloth[i]!;
+        for (const s of [body, cloth]) {
+          s.position.set(x, y);
+          s.scale.set(k * dir, k);
+          s.alpha = alpha;
+        }
+      },
+      destroy() {
+        body.destroy();
+        cloth.destroy();
+      },
+    };
+  }
+
+  /** Dust kicked up at a troop's heels. */
+  private heelDust(x: number, y: number, dir: number, alpha = 1, size = 20): void {
+    this.burst(x, y, { count: 1, texture: 'smoke', color: 0xb8a080, speed: 0.8, angle: -Math.PI / 2 - dir * 1.1, spread: 0.6, gravity: -0.01, size, life: 600, alpha: 0.4 * alpha });
+  }
+
+  /**
+   * Escaramuza, Carga de Lanceros, Carga de Caballería: a few troops in the
+   * castle's colours run from its gate to the rival's Wall and crash into it.
+   * Resolves when the first gets there; null while the sprites still load.
+   */
+  troops(from: PlayerId, to: PlayerId, name: UnitSheetName, o: { count: number; height: number; fps: number; ms: number; steps?: number[]; onStep?: () => void }): Promise<void> | null {
+    o = { ...o, height: o.height * this.troopScale() };
+    const sheet = this.units[name];
+    if (!sheet) return null;
+    const dir = this.heading(from, to);
+    const w = o.height * sheet.aspect;
+    const startX = this.frontOf(from, to);
+    const endX = this.frontOf(to, from) - dir * w * 0.42;
+    const y = this.feet(to);
+    const frames = sheet.body.length;
+    // Back to front, so the nearer ones are drawn over the farther ones.
+    const squad = Array.from({ length: o.count }, (_, i) => ({ lag: i * w * 0.62, dy: ((i * 5) % 3) * 3 - 3, phase: (i * 7) % frames, rank: i }))
+      .sort((a, b) => a.dy - b.dy)
+      .map((m) => ({ ...m, actor: this.actor(sheet, from, o.height * (1 + m.dy * 0.01), dir) }));
+    let lastFrame = -1;
+    let tick = 0;
+    const draw = (lead: number, elapsed: number, fade: number): void => {
+      tick++;
+      for (const m of squad) {
+        const x = lead - dir * m.lag;
+        // Out of the gate: hidden until past it.
+        const out = Math.max(0, Math.min(1, (dir * (x - startX)) / 24));
+        const f = (Math.floor((elapsed / 1000) * o.fps) + m.phase) % frames;
+        m.actor.show(f, x, y + m.dy, out * fade);
+        if (out > 0 && tick % 3 === m.rank % 3) this.heelDust(x - dir * w * 0.2, y + m.dy, dir, out * fade, o.height * 0.4);
+      }
+      const lf = (Math.floor((elapsed / 1000) * o.fps) + squad.find((m) => m.rank === 0)!.phase) % frames;
+      if (lf !== lastFrame) {
+        if (lastFrame >= 0 && o.steps?.includes(lf)) o.onStep?.();
+        lastFrame = lf;
+      }
+    };
+    const distance = endX - startX;
+    const arrive = this.tweens.run(o.ms, (t) => draw(startX + distance * t, t * o.ms, 1), ease.linear);
+    return arrive.then(() => {
+      // The rest pile in behind and vanish in the dust of the hit.
+      const tail = squad.length > 1 ? squad[squad.length - 1]!.lag : 0;
+      const more = Math.max(260, (o.ms * tail) / Math.max(1, Math.abs(distance)));
+      void this.tweens
+        .run(more, (t) => {
+          const lead = endX + dir * w * 0.2 * t + (distance > 0 ? 1 : -1) * 0;
+          for (const m of squad) {
+            const x = Math.min(dir * (endX + dir * w * 0.25), dir * (lead - dir * m.lag + dir * tail * t)) * dir;
+            const out = Math.max(0, Math.min(1, (dir * (x - startX)) / 24));
+            const f = (Math.floor(((o.ms + t * more) / 1000) * o.fps) + m.phase) % frames;
+            m.actor.show(f, x, y + m.dy, out * (1 - t));
+          }
+        }, ease.linear)
+        .then(() => squad.forEach((m) => m.actor.destroy()));
+    });
+  }
+
+  /**
+   * Doble Salva, Saetas Negras: a shooter kneels in front of the castle and
+   * plays its shot. Each of `shots` resolves at a release with the point the
+   * missile leaves from; `done` when the shooter has gone. Null while loading.
+   */
+  shooter(
+    from: PlayerId,
+    to: PlayerId,
+    name: UnitSheetName,
+    o: { height: number; fps: number; releases: number[]; tip: { x: number; y: number }; carry?: { tip: [number, number][]; rest: [number, number]; size: number; sling: number } },
+  ): { shots: Promise<{ x: number; y: number; vx?: number; vy?: number }>[]; done: Promise<void> } | null {
+    o = { ...o, height: o.height * this.troopScale() };
+    const sheet = this.units[name];
+    if (!sheet) return null;
+    const dir = this.heading(from, to);
+    const w = o.height * sheet.aspect;
+    const x = this.frontOf(from, to) + dir * w * 0.95;
+    const y = this.feet(from);
+    const actor = this.actor(sheet, from, o.height, dir);
+    const frames = sheet.body.length;
+    const ms = (frames / o.fps) * 1000;
+    const tip = { x: x + dir * (o.tip.x - 0.5) * w, y: y - (1 - o.tip.y) * o.height };
+    const resolvers: ((p: { x: number; y: number; vx?: number; vy?: number }) => void)[] = [];
+    const shots = o.releases.map((_, i) => new Promise<{ x: number; y: number; vx?: number; vy?: number }>((r) => (resolvers[i] = r)));
+    let next = 0;
+    // A load it slings (the trebuchet's stone): it hangs from the arm's end on a rope and swings
+    // with real pendulum physics, so it whips up and over the way a trebuchet's does.
+    const carryTex = o.carry ? this.catapultKit?.stone ?? this.textures.rubble : null;
+    const load = carryTex ? new Sprite(carryTex) : null;
+    const rope = load ? new Graphics() : null;
+    const at = (p: [number, number]) => ({ x: x + dir * (p[0] - 0.5) * w, y: y - (1 - p[1]) * o.height });
+    const sling = o.carry
+      ? (() => {
+          const tips = o.carry.tip;
+          const tipAt = (fr: number) => {
+            const i = Math.max(0, Math.min(tips.length - 1, fr));
+            const a = at(tips[Math.floor(i)]!);
+            const b = at(tips[Math.min(tips.length - 1, Math.floor(i) + 1)]!);
+            const u = i - Math.floor(i);
+            return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+          };
+          const pos = at(o.carry.rest);
+          const radius = (o.carry.size * w) / 2;
+          pos.y = Math.min(pos.y, y - radius);
+          // The rope is slack at first: the stone stays put until the rising arm pulls it taut.
+          const t0 = tipAt(0);
+          const length = Math.max(Math.hypot(pos.x - t0.x, pos.y - t0.y), o.carry.sling * o.height);
+          return { tipAt, pos, prev: { ...pos }, length, radius, clock: 0 };
+        })()
+      : null;
+    if (load && rope && o.carry) {
+      load.anchor.set(0.5);
+      load.scale.set((o.carry.size * w) / Math.max(1, carryTex!.width));
+      this.fxLayer.addChild(rope, load);
+    }
+    const msPerFrame = 1000 / o.fps;
+    let last = 0;
+    this.burst(x, y - 4, { count: 5, texture: 'smoke', color: 0xa89070, speed: 1.2, spread: Math.PI * 0.8, gravity: -0.01, size: o.height * 0.7, life: 800, alpha: 0.45 });
+    const done = this.tweens
+      .run(ms, (t) => {
+        const f = Math.min(frames - 1, Math.floor(t * frames));
+        const alpha = Math.min(1, t * ms / 160, (1 - t) * ms / 220);
+        actor.show(f, x, y, alpha);
+        if (sling && load && rope) {
+          // Verlet steps of 4 ms: gravity, a rope that only pulls when taut, and the ground.
+          const now = t * ms;
+          const g = 0.0026 * (o.height / 230);
+          for (let clock = last; clock < now; clock += 4) {
+            const h = Math.min(4, now - clock);
+            const tp = sling.tipAt((clock + h) / msPerFrame);
+            const vx = (sling.pos.x - sling.prev.x) * 0.998;
+            const vy = (sling.pos.y - sling.prev.y) * 0.998;
+            sling.prev = { ...sling.pos };
+            sling.pos.x += vx;
+            sling.pos.y += vy + g * h * h;
+            const dx = sling.pos.x - tp.x;
+            const dy = sling.pos.y - tp.y;
+            const d = Math.hypot(dx, dy);
+            if (d > sling.length) {
+              sling.pos.x = tp.x + (dx / d) * sling.length;
+              sling.pos.y = tp.y + (dy / d) * sling.length;
+            }
+            if (sling.pos.y > y - sling.radius) {
+              sling.pos.y = y - sling.radius;
+              sling.prev.x = sling.pos.x - (sling.pos.x - sling.prev.x) * 0.6;
+            }
+          }
+          last = now;
+          if (next === 0) {
+            const tp = sling.tipAt(now / msPerFrame);
+            rope.clear().moveTo(tp.x, tp.y).lineTo(sling.pos.x, sling.pos.y).stroke({ color: 0x3a2a1c, width: Math.max(1.5, o.height * 0.012), alpha });
+            load.position.set(sling.pos.x, sling.pos.y);
+            load.alpha = alpha;
+          }
+        }
+        while (next < o.releases.length && f >= o.releases[next]!) {
+          const shot = sling
+            ? { x: sling.pos.x, y: sling.pos.y, vx: (sling.pos.x - sling.prev.x) / 4, vy: (sling.pos.y - sling.prev.y) / 4 }
+            : tip;
+          resolvers[next++]!(shot);
+          rope?.clear();
+          // The flying stone takes over from the next frame on: hide this one then, so there is no gap.
+          if (load) requestAnimationFrame(() => (load.visible = false));
+        }
+      }, ease.linear)
+      .then(() => {
+        while (next < resolvers.length) resolvers[next++]!(tip);
+        actor.destroy();
+        load?.destroy();
+        rope?.destroy();
+      });
+    return { shots, done };
+  }
+
+  /** A painted missile: an arrow, a black bolt, a javelin or the catapult's stone. */
+  private missileTexture(kind: 'arrow' | 'bolt' | 'javelin' | 'spear'): Texture {
+    const shaft = kind === 'bolt' ? '#1e1b1f' : kind === 'spear' ? '#4a3524' : '#7a5634';
+    const head = kind === 'bolt' ? '#2b2a30' : kind === 'spear' ? '#8e949c' : '#c9ccd2';
+    const len = kind === 'javelin' || kind === 'spear' ? 120 : kind === 'bolt' ? 70 : 90;
+    const fletch = kind === 'javelin' ? '' : `<path d="M4 9 L18 12 L4 15 Z" fill="${kind === 'bolt' || kind === 'spear' ? '#3a3440' : '#e8e2d0'}"/>`;
+    return svgTexture(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${len * 2}" height="48" viewBox="0 0 ${len} 24">` +
+        `<rect x="6" y="11" width="${len - 20}" height="2.2" rx="1" fill="${shaft}"/>` +
+        fletch +
+        `<path d="M${len - 16} 7.5 L${len - 1} 12 L${len - 16} 16.5 Z" fill="${head}" stroke="#141214" stroke-width=".8"/>` +
+        `</svg>`,
+      len * 2,
+      48,
+    );
+  }
+
+  /**
+   * Flies a missile on an arc from `from` to `to` (`lift` px above the
+   * straight line at mid-flight), turned along its path. Resolves on landing.
+   */
+  missile(from: { x: number; y: number }, to: { x: number; y: number }, kind: 'arrow' | 'bolt' | 'javelin' | 'spear' | 'stone', ms: number, lift: number, scale = 1, ctrl?: { x: number; y: number }): Promise<void> {
+    const texture = kind === 'stone' ? this.catapultKit?.stone ?? this.textures.rubble : this.missileTexture(kind);
+    const sprite = new Sprite(texture);
+    sprite.anchor.set(kind === 'stone' ? 0.5 : 0.85, 0.5);
+    const size = (kind === 'stone' ? 30 : kind === 'spear' ? 86 : kind === 'javelin' ? 58 : kind === 'bolt' ? 40 : 44) * this.troopScale() * scale;
+    const k = size / Math.max(1, texture.width);
+    sprite.scale.set(k);
+    sprite.position.set(from.x, from.y);
+    this.fxLayer.addChild(sprite);
+    const cx = ctrl?.x ?? (from.x + to.x) / 2;
+    const cy = ctrl?.y ?? (from.y + to.y) / 2 - lift;
+    let prev = from;
+    let tick = 0;
+    return this.tweens
+      .run(ms, (t) => {
+        const x = (1 - t) ** 2 * from.x + 2 * (1 - t) * t * cx + t * t * to.x;
+        const y = (1 - t) ** 2 * from.y + 2 * (1 - t) * t * cy + t * t * to.y;
+        sprite.position.set(x, y);
+        if (kind === 'stone') sprite.rotation += 0.12 * Math.sign(to.x - from.x);
+        else if (t > 0) sprite.rotation = Math.atan2(y - prev.y, x - prev.x);
+        prev = { x, y };
+        tick++;
+        if (kind === 'stone' && tick % 2 === 0) this.burst(x, y, { count: 1, texture: 'smoke', color: 0x9c8a72, speed: 0.3, gravity: -0.01, size: 18, life: 500, alpha: 0.35 });
+        if (kind === 'bolt' && tick % 2 === 0) this.burst(x, y, { count: 1, texture: 'smoke', color: 0x2a2430, speed: 0.2, gravity: 0, size: 10, life: 260, alpha: 0.5 });
+      }, ease.linear)
+      .then(() => sprite.destroy());
+  }
+
+  /**
+   * Ariete de Hierro: the covered ram rolls from the castle to the rival's
+   * Wall and swings its iron head twice. `onHit(i)` at each blow; resolves
+   * at the second one. Null while loading.
+   */
+  ram(from: PlayerId, to: PlayerId, o: { height: number; ms: number; onHit: (i: number) => void; onRoll?: () => void }): Promise<void> | null {
+    o = { ...o, height: o.height * this.troopScale() };
+    const roll = this.units['ariete-rueda'];
+    const swing = this.units['ariete-golpe'];
+    if (!roll || !swing) return null;
+    const dir = this.heading(from, to);
+    const w = o.height * roll.aspect;
+    const startX = this.frontOf(from, to) - dir * w * 0.2;
+    const endX = this.frontOf(to, from) - dir * w * 0.47;
+    const y = this.feet(to);
+    const rolling = this.actor(roll, from, o.height, dir);
+    const HITS = [26, 56];
+    let tick = 0;
+    o.onRoll?.();
+    return this.tweens
+      .run(o.ms, (t) => {
+        tick++;
+        const x = startX + (endX - startX) * (1 - (1 - t) ** 2);
+        rolling.show(Math.floor((t * o.ms) / 1000 * 24) % roll.body.length, x, y, Math.min(1, t * 8));
+        if (tick % 3 === 0) this.heelDust(x - dir * w * 0.3, y, dir, 1, o.height * 0.3);
+      }, ease.linear)
+      .then(() => {
+        rolling.destroy();
+        const hitting = this.actor(swing, from, o.height, dir);
+        const frames = swing.body.length;
+        const fps = 40;
+        return new Promise<void>((resolve) => {
+          let hit = 0;
+          void this.tweens
+            .run((frames / fps) * 1000 + 300, (t) => {
+              const elapsed = t * ((frames / fps) * 1000 + 300);
+              const f = Math.min(frames - 1, Math.floor((elapsed / 1000) * fps));
+              if (hit < HITS.length && f >= HITS[hit]!) {
+                o.onHit(hit);
+                this.burst(endX + dir * w * 0.5, y - o.height * 0.35, { count: 8, texture: 'rubble', color: this.stoneColors(to), speed: 3, spread: 1.4, angle: -Math.PI / 2 - dir * 0.8, gravity: 0.3, size: 8, life: 1100 });
+                if (++hit === HITS.length) resolve();
+              }
+              const fade = elapsed > (frames / fps) * 1000 ? 1 - (elapsed - (frames / fps) * 1000) / 300 : 1;
+              hitting.show(f, endX, y, fade);
+            }, ease.linear)
+            .then(() => {
+              hitting.destroy();
+              resolve();
+            });
+        });
+      });
+  }
+
+  /**
+   * Zapadores: a sapper climbs out of a hole at the foot of the rival's Wall
+   * and strikes it twice with the pickaxe. Resolves at the second blow.
+   */
+  sapper(
+    from: PlayerId,
+    to: PlayerId,
+    o: { height: number; fps: number; onHit: (i: number) => void; name?: UnitSheetName; hits?: number[]; ambush?: boolean },
+  ): Promise<void> | null {
+    o = { ...o, height: o.height * this.troopScale() };
+    const sheet = this.units[o.name ?? 'zapador-pico'];
+    if (!sheet) return null;
+    const dir = this.heading(from, to);
+    const w = o.height * sheet.aspect;
+    const x = this.frontOf(to, from) - dir * w * (o.ambush ? 0.62 : 0.47);
+    const y = this.feet(to);
+    const actor = this.actor(sheet, from, o.height, dir);
+    const frames = sheet.body.length;
+    const ms = (frames / o.fps) * 1000;
+    const HITS = o.hits ?? [9, 39];
+    if (o.ambush) {
+      // Out of the brush: a burst of leaves and twigs.
+      this.burst(x, y - o.height * 0.3, { count: 22, texture: 'rubble', color: [0x4f7a32, 0x6b8f3a, 0x3d5e28, 0x8a9a48], speed: 3.4, spread: Math.PI, angle: -Math.PI / 2, gravity: 0.12, size: 9, life: 1100, wobble: 0.6 });
+    } else {
+      this.burst(x, y - 6, { count: 8, texture: 'smoke', color: 0x8a7458, speed: 1.6, spread: Math.PI * 0.9, gravity: -0.01, size: o.height * 0.8, life: 900, alpha: 0.55 });
+      this.burst(x, y - 4, { count: 10, texture: 'rubble', color: [0x6e5a44, 0x8a7458], speed: 3, spread: 1.6, gravity: 0.3, size: 7, life: 900 });
+    }
+    return new Promise<void>((resolve) => {
+      let hit = 0;
+      void this.tweens
+        .run(ms, (t) => {
+          const f = Math.min(frames - 1, Math.floor(t * frames));
+          if (hit < HITS.length && f >= HITS[hit]!) {
+            o.onHit(hit);
+            const at = o.ambush ? { x: this.frontOf(to, from), y: y - o.height * 0.45 } : { x: x + dir * w * 0.42, y: y - 6 };
+            if (o.ambush) this.slash(at.x, at.y, o.height * 0.9);
+            this.burst(at.x, at.y, { count: 10, texture: 'rubble', color: this.stoneColors(to), speed: 3.4, spread: 1.6, angle: -Math.PI / 2 - dir * 0.5, gravity: 0.35, size: 8, life: 1000 });
+            this.burst(at.x, at.y, { count: 6, texture: 'spark', color: [0xffe7b0, 0xffb060], speed: 4, gravity: 0.1, size: 14, life: 300 });
+            if (++hit === HITS.length) resolve();
+          }
+          // Up out of the ground at the start, back down at the end.
+          const rise = Math.min(1, (t * ms) / 220);
+          const sink = Math.min(1, ((1 - t) * ms) / 260);
+          actor.show(f, x, y + (1 - Math.min(rise, sink)) * o.height * 0.35, Math.min(rise, sink));
+        }, ease.linear)
+        .then(() => {
+          actor.destroy();
+          resolve();
+        });
+    });
+  }
+
+  /**
+   * Hostigamiento: a light rider gallops out toward the rival and, halfway,
+   * hurls a javelin. `onThrow(from)` at the release; resolves when the
+   * rider has gone. Null while loading.
+   */
+  rider(from: PlayerId, to: PlayerId, o: { height: number; ms: number; onThrow: (at: { x: number; y: number }) => void; steps?: () => void }): Promise<void> | null {
+    o = { ...o, height: o.height * this.troopScale() };
+    const gallop = this.units['jinete-galope'];
+    const throwing = this.units['jinete-lanza'];
+    if (!gallop || !throwing) return null;
+    const dir = this.heading(from, to);
+    const w = o.height * gallop.aspect;
+    const startX = this.frontOf(from, to) - dir * w * 0.3;
+    const endX = this.frontOf(to, from);
+    const y = this.feet(from) + 4;
+    const actor = this.actor(gallop, from, o.height, dir);
+    const thrower = this.actor(throwing, from, o.height, dir);
+    thrower.show(0, -9999, -9999, 0);
+    const RELEASE = 11;
+    const span = (endX - startX) * 0.6;
+    const throwMs = (throwing.body.length / 24) * 1000;
+    const total = o.ms + throwMs;
+    const speed = span / total;
+    let thrown = false;
+    let tick = 0;
+    return this.tweens
+      .run(total, (t) => {
+        tick++;
+        const elapsed = t * total;
+        const x = startX + speed * elapsed;
+        const alpha = Math.min(1, elapsed / 200, (total - elapsed) / 300);
+        if (elapsed < o.ms * 0.55) {
+          actor.show(Math.floor((elapsed / 1000) * 24) % gallop.body.length, x, y, alpha);
+        } else {
+          actor.show(0, x, y, 0);
+          const f = Math.min(throwing.body.length - 1, Math.floor(((elapsed - o.ms * 0.55) / 1000) * 24));
+          thrower.show(f, x, y, alpha);
+          if (!thrown && f >= RELEASE) {
+            thrown = true;
+            o.onThrow({ x: x + dir * w * 0.1, y: y - o.height * 0.92 });
+          }
+        }
+        if (tick % 3 === 0) this.heelDust(x - dir * w * 0.25, y, dir, alpha, o.height * 0.35);
+      }, ease.linear)
+      .then(() => {
+        actor.destroy();
+        thrower.destroy();
+        if (!thrown) o.onThrow({ x: endX, y: y - o.height });
+      });
+  }
+
+  /**
+   * Catapulta: the catapult stands in front of the castle, cocked; its arm
+   * whips up and over and lets the stone go. `launch` resolves with the
+   * stone's point at the release, `done` once the catapult has gone.
+   */
+  catapult(from: PlayerId, to: PlayerId, o: { height: number }): { launch: Promise<{ x: number; y: number }>; done: Promise<void> } | null {
+    o = { ...o, height: o.height * this.troopScale() };
+    const kit = this.catapultKit;
+    if (!kit) return null;
+    const dir = this.heading(from, to);
+    const k = o.height / kit.base.height;
+    const w = kit.base.width * k;
+    const cx = this.frontOf(from, to) + dir * w * 0.62;
+    const y = this.feet(from);
+    const left = cx - dir * w * 0.5; // the crewman's side
+    const base = new Sprite(kit.base);
+    const cloth = new Sprite(kit.cloth);
+    const arm = new Sprite(kit.arm);
+    const stone = new Sprite(kit.stone);
+    cloth.tint = this.castles[from]?.banner ?? 0xffffff;
+    // Arm behind the frame (the post covers it), stone in its cup.
+    for (const s of [arm, stone, base, cloth]) this.fxLayer.addChild(s);
+    base.anchor.set(0, 1);
+    cloth.anchor.set(0, 1);
+    arm.anchor.set(CATAPULT.armPivot.x / kit.arm.width, CATAPULT.armPivot.y / kit.arm.height);
+    stone.anchor.set(0.5);
+    const pivot = { x: left + dir * CATAPULT.pivotInBase.x * k, y: y - (kit.base.height - CATAPULT.pivotInBase.y) * k };
+    // The stone sits in the cup, the arm's far end from the pivot.
+    const cup = { x: -(CATAPULT.armPivot.x - CATAPULT.stoneInArm.x) * k, y: CATAPULT.stoneInArm.y * k };
+    const place = (angle: number, alpha: number, withStone: boolean): { x: number; y: number } => {
+      for (const s of [base, cloth]) {
+        s.position.set(left, y);
+        s.scale.set(k * dir, k);
+        s.alpha = alpha;
+      }
+      arm.position.set(pivot.x, pivot.y);
+      arm.scale.set(k * dir, k);
+      arm.rotation = angle * dir;
+      arm.alpha = alpha;
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const p = { x: pivot.x + dir * (cup.x * c - cup.y * s), y: pivot.y + cup.x * s + cup.y * c };
+      stone.position.set(p.x, p.y);
+      stone.scale.set(k);
+      stone.alpha = withStone ? alpha : 0;
+      return p;
+    };
+    const RELEASE = 0.62;
+    const TOP = 1.35;
+    let launchAt: (p: { x: number; y: number }) => void = () => {};
+    const launch = new Promise<{ x: number; y: number }>((r) => (launchAt = r));
+    place(CATAPULT.cocked, 0, true);
+    this.burst(cx, y - 4, { count: 6, texture: 'smoke', color: 0xa89070, speed: 1.4, spread: Math.PI * 0.8, gravity: -0.01, size: o.height * 0.6, life: 900, alpha: 0.45 });
+    const done = this.tweens
+      .run(260, (t) => place(CATAPULT.cocked, t, true), ease.outCubic)
+      .then(() => this.tweens.run(220, (t) => place(CATAPULT.cocked + 0.04 * Math.sin(t * Math.PI * 3), 1, true), ease.linear))
+      .then(() => {
+        let released = false;
+        return this.tweens.run(
+          240,
+          (t) => {
+            const angle = CATAPULT.cocked + (TOP - CATAPULT.cocked) * t;
+            const p = place(angle, 1, !released);
+            if (!released && angle >= RELEASE) {
+              released = true;
+              launchAt(p);
+            }
+          },
+          ease.inCubic,
+        );
+      })
+      .then(() => {
+        // The arm slams the crossbar, the frame jolts, and it bounces back a little.
+        this.burst(pivot.x, pivot.y, { count: 6, texture: 'rubble', color: [0x6e4a2c, 0x8a6440], speed: 2, gravity: 0.3, size: 6, life: 700 });
+        return this.tweens.run(520, (t) => place(TOP - 0.28 * Math.sin(t * Math.PI) * (1 - t * 0.5), 1, false), ease.linear);
+      })
+      .then(() => this.tweens.run(420, (t) => place(TOP - 0.14 * (1 - t), 1 - t, false), ease.linear))
+      .then(() => {
+        for (const s of [arm, stone, base, cloth]) s.destroy();
+      });
+    return { launch, done };
+  }
+
   /**
    * The hourglass of the card (Reloj de Arena): dark wrought-iron frame with
    * scrollwork and twisted pillars, glowing turquoise sand. It appears high
@@ -1830,6 +2449,197 @@ export class Battlefield {
   }
 
   /** A crescent moon glides down onto the keep and bursts into silver light (Égida Lunar). Resolves on landing. */
+  /** A soft ribbon for the fire trails: opaque at the head (u = 0), fading to the tail, soft at the edges. */
+  private ribbon(height: number): Texture {
+    const key = Math.max(4, Math.round(height));
+    const cached = this.ribbons.get(key);
+    if (cached) return cached;
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = key;
+    const g = c.getContext('2d')!;
+    const img = g.createImageData(c.width, c.height);
+    for (let y = 0; y < c.height; y++) {
+      const v = Math.abs((y + 0.5) / c.height - 0.5) * 2;
+      for (let x = 0; x < c.width; x++) {
+        const u = x / (c.width - 1);
+        // A comet's flame: narrow at the head, flaring wide behind it, torn into tongues at the edge.
+        const tongues = 0.12 * Math.sin(u * 31 + v * 3) + 0.08 * Math.sin(u * 57 - v * 5);
+        const half = Math.min(1, 0.35 + Math.sqrt(u) * 0.9) + tongues;
+        const edge = Math.max(0, Math.min(1, (half - v) / 0.35));
+        const a = edge * Math.pow(1 - u, 1.2) * Math.min(1, u * 14 + 0.6);
+        const i = (y * c.width + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+        img.data[i + 3] = Math.round(Math.min(1, a * 1.2) * 255);
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const tex = Texture.from(c);
+    this.ribbons.set(key, tex);
+    return tex;
+  }
+
+  /**
+   * A ball of living fire flying from `start` to `end`, built in layers like card-game VFX:
+   * ribbons of flame that ripple behind it, a hot core with a halo, crackling arcs, sparks,
+   * embers and smoke shed along the way. Resolves on arrival.
+   */
+  private fireball(start: { x: number; y: number }, end: { x: number; y: number }, ms: number, o: {
+    size: number;
+    tail: number;
+    /** Ribbon colours from the outside in, the last is the core. */
+    flame: number[];
+    halo: number;
+    sparks: number[];
+    smoke: number;
+    arcs?: number;
+    accel?: number;
+  }): Promise<void> {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const ux = dx / len;
+    const uy = dy / len;
+    const back = Math.atan2(-uy, -ux);
+    const N = 22;
+    const ropes = o.flame.map((color, li) => {
+      const inner = li / Math.max(1, o.flame.length - 1);
+      const width = o.size * (3.4 - inner * 2.6);
+      const points = Array.from({ length: N }, () => new Point(start.x, start.y));
+      const rope = new MeshRope({ texture: this.ribbon(width), points, textureScale: 0 });
+      rope.tint = color;
+      // The outer flames are painted (they hide what is behind), only the hot core glows.
+      rope.blendMode = inner < 0.6 ? 'normal' : 'add';
+      rope.alpha = inner < 0.6 ? 0.95 : 0.9;
+      this.fxLayer.addChild(rope);
+      return { rope, points, length: o.tail * (1 - inner * 0.45), amp: o.size * (0.5 - inner * 0.3), phase: Math.random() * 6, speed: 0.018 + inner * 0.012, freq: 1.6 + inner };
+    });
+    const halo = new Sprite(this.textures.glow);
+    const core = new Sprite(this.textures.glow);
+    for (const s of [halo, core]) {
+      s.anchor.set(0.5);
+      s.blendMode = 'add';
+      this.fxLayer.addChild(s);
+    }
+    halo.tint = o.halo;
+    core.tint = 0xffffff;
+    const arcs = new Graphics();
+    arcs.blendMode = 'add';
+    this.fxLayer.addChild(arcs);
+    const born = performance.now();
+    let frame = 0;
+    return this.tweens
+      .run(ms, (t) => {
+        frame++;
+        const e = Math.pow(t, o.accel ?? 1.3);
+        const x = start.x + dx * e;
+        const y = start.y + dy * e;
+        const now = performance.now() - born;
+        const grow = Math.min(1, t / 0.18);
+        for (const r of ropes) {
+          for (let i = 0; i < N; i++) {
+            const s = i / (N - 1);
+            const d = s * r.length * grow;
+            const wave = Math.sin(now * r.speed - s * r.freq * Math.PI * 2 + r.phase) * r.amp * s + Math.sin(now * r.speed * 2.3 - s * 11 + r.phase) * r.amp * 0.35 * s;
+            r.points[i]!.set(x - ux * d - uy * wave, y - uy * d + ux * wave);
+          }
+        }
+        const pulse = 1 + Math.sin(now * 0.05) * 0.08 + (Math.random() - 0.5) * 0.12;
+        halo.position.set(x, y);
+        halo.scale.set(((o.size * 5) / 32) * pulse);
+        halo.alpha = 0.4;
+        core.position.set(x, y);
+        core.scale.set(((o.size * 2) / 32) * pulse);
+        if (o.arcs && frame % 3 === 0) {
+          arcs.clear();
+          for (let a = 0; a < o.arcs; a++) {
+            let ang = Math.random() * Math.PI * 2;
+            let px = x;
+            let py = y;
+            arcs.moveTo(px, py);
+            for (let j = 0; j < 4; j++) {
+              ang += (Math.random() - 0.5) * 1.2;
+              const step = o.size * (0.25 + Math.random() * 0.25);
+              px += Math.cos(ang) * step;
+              py += Math.sin(ang) * step;
+              arcs.lineTo(px, py);
+            }
+          }
+          arcs.stroke({ color: 0xbff8ff, width: Math.max(1.2, o.size * 0.05), alpha: 0.9 });
+        }
+        this.burst(x, y, { count: 2, texture: 'spark', ramp: o.sparks, angle: back, spread: 1.1, speed: 2.6, drag: 0.94, gravity: 0.04, size: o.size * 0.22, life: 520, area: { w: o.size * 0.5, h: o.size * 0.5 } });
+        if (frame % 2 === 0) this.burst(x, y, { count: 1, texture: 'ember', color: [0xffa040, 0xff7a30], angle: back, spread: 0.7, speed: 1.6, gravity: 0.06, size: o.size * 0.16, life: 700, flicker: 0.5 });
+        if (frame % 3 === 0) {
+          const tail = ropes[0]!.points[Math.floor(N * 0.55)]!;
+          this.burst(tail.x, tail.y, { count: 1, texture: 'smoke', blend: 'normal', color: o.smoke, alpha: 0.35, grow: 1.025, size: o.size * 0.9, life: 900, speed: 0.3, gravity: -0.01, fadeIn: 0.2 });
+        }
+      })
+      .then(() => {
+        for (const r of ropes) r.rope.destroy();
+        halo.destroy();
+        core.destroy();
+        arcs.destroy();
+      });
+  }
+
+  /** Lluvia de Ascuas: violet fireballs with orange hearts rain over a castle and splash in sparks. */
+  emberRain(player: PlayerId, ms = 1600): Promise<void> {
+    const keep = this.anchor(player, 'keep');
+    const base = this.anchor(player, 'base');
+    const w = Math.max(60, this.castles[player].keepWidth);
+    const k = this.troopScale();
+    const count = 12;
+    const falls: Promise<void>[] = [];
+    for (let i = 0; i < count; i++) {
+      const delay = (i / count) * ms * 0.65 + Math.random() * 80;
+      const land = { x: keep.x + (Math.random() - 0.5) * w * 2.4, y: keep.y - 10 + Math.random() * (base.y - keep.y) };
+      const top = -30 - Math.random() * 60;
+      const from = { x: land.x - (land.y - top) * 0.3, y: top };
+      const size = (13 + Math.random() * 9) * k;
+      falls.push(
+        new Promise<void>((r) => setTimeout(r, delay))
+          .then(() =>
+            this.fireball(from, land, 560 + Math.random() * 240, {
+              size,
+              tail: size * 6,
+              flame: [0x4a1c8a, 0x9a3fe8, 0xff7a2a, 0xffd27a],
+              halo: 0xff7a40,
+              sparks: [0xffe0a0, 0xff8a3a, 0xa04fff],
+              smoke: 0x2a1840,
+              accel: 1.5,
+            }),
+          )
+          .then(() => {
+            this.burst(land.x, land.y, { count: 10, texture: 'ember', ramp: [0xffe0a0, 0xff8a3a, 0xa04fff], speed: 2.6, angle: -Math.PI / 2, spread: 1.4, gravity: 0.12, size: size * 0.7, life: 650 });
+            this.flare(land.x, land.y, 0xff9a50, size * 9, 320, 0.75);
+          }),
+      );
+    }
+    return Promise.all(falls).then(() => undefined);
+  }
+
+  /** Cometa del Ocaso: a blue-violet comet with crackling head dives onto `at` and bursts there. */
+  comet(from: PlayerId, to: PlayerId, at: { x: number; y: number }, ms = 820): Promise<void> {
+    const dir = to > from ? 1 : -1;
+    const k = this.troopScale();
+    const start = { x: at.x - dir * 560, y: -120 };
+    return this.fireball(start, at, ms, {
+      size: 40 * k,
+      tail: 320 * k,
+      flame: [0x2a1470, 0x6a34e0, 0x9a6bff, 0x4fd8ff, 0xe8fdff],
+      halo: 0x6fd8ff,
+      sparks: [0xffffff, 0x7fe8ff, 0xa06bff],
+      smoke: 0x1c1440,
+      arcs: 3,
+      accel: 1.4,
+    }).then(() => {
+      this.flare(at.x, at.y, 0xbff8ff, 320 * k, 520, 1);
+      this.ring(at.x, at.y, 0x8a6bff, 200 * k, 600, 0.9);
+      this.burst(at.x, at.y, { count: 34, texture: 'spark', ramp: [0xffffff, 0x7fe8ff, 0x8a4dff], speed: 6, drag: 0.92, gravity: 0.05, size: 10 * k, life: 800 });
+      this.burst(at.x, at.y, { count: 14, texture: 'smoke', blend: 'normal', color: 0x2a1c58, alpha: 0.55, grow: 1.03, speed: 1.6, size: 40 * k, life: 1300, gravity: -0.02 });
+    });
+  }
+
   moonfall(player: PlayerId, ms = 900): Promise<void> {
     const keep = this.anchor(player, 'keep');
     const moon = this.takeSprite(

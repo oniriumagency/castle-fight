@@ -3,6 +3,7 @@ import { getCard } from '@cardcraft-castles/engine';
 import { animScale, settings } from '../app/settings';
 import { effectsLow } from '../app/quality';
 import type { Battlefield, ProjectileStyle } from '../scene/battlefield';
+import { TREBUCHET_SLING } from '../scene/battlefield';
 import { heroColor, skyFor } from '../ui/theme';
 import { audio, FOOTSTEPS, type Cue } from './audio';
 
@@ -283,6 +284,142 @@ function ignite(field: Battlefield, at: Point): void {
   if (!effectsLow()) field.burst(at.x, at.y - 30, { count: 6, texture: 'smoke', ramp: SOOT_RAMP, speed: 1.4, angle: -Math.PI / 2, spread: 0.7, gravity: -0.03, size: 70, life: 2800, alpha: 0.5, fadeIn: 0.2, wind: 0.6, area: { w: 50, h: 10 } });
 }
 
+/** Recorded sounds cut from the troops' own videos (`public/sfx/`). */
+const SOLDIER_STEPS = [1, 2, 3, 4].map((i) => `paso-soldado-${i}`);
+
+/** Doble Salva's archer, kept between its two shots. */
+let archer: { card: string | null; shots: Promise<Point>[]; next: number } | null = null;
+
+/**
+ * Attack cards with troops or engines of their own (cut from generated
+ * videos): they walk, ride or shoot at the rival, and the promise resolves
+ * when the blow lands. Null when the card has none, or its sprites are
+ * still loading: then the card throws its usual projectile.
+ */
+function troopAttack(e: Damage, ctx: FxContext, at: Point): Promise<void> | null {
+  if (e.cause !== 'card' || !currentCard || settings.get().reducedMotion) return null;
+  const field = ctx.field;
+  const from = ctx.side(e.source);
+  const to = ctx.side(e.target);
+  if (from === to) return null;
+  const src = pan(ctx, e.source);
+  const dst = pan(ctx, e.target);
+  const mid = (src + dst) / 2;
+  let step = 0;
+  const footstep = (gain: number): (() => void) => () =>
+    audio.sample(SOLDIER_STEPS[step++ % SOLDIER_STEPS.length]!, { pan: mid, gain, rate: 0.94 + Math.random() * 0.12 });
+  switch (currentCard) {
+    case 'escaramuza': {
+      const run = field.troops(from, to, 'escaramuza-carrera', { count: 3, height: 64, fps: 24, ms: ms(1100), steps: [5, 17], onStep: footstep(0.5) });
+      if (run) audio.sample('escaramuza-carrera', { pan: mid, gain: 0.5 });
+      return run;
+    }
+    case 'carga-de-lanceros': {
+      const run = field.troops(from, to, 'lancero-carrera', { count: 4, height: 70, fps: 24, ms: ms(1150), steps: [7, 22], onStep: footstep(0.55) });
+      if (run) audio.sample('lanceros-carga', { pan: mid, gain: 0.6 });
+      return run;
+    }
+    case 'carga-de-caballeria': {
+      const run = field.troops(from, to, 'caballero-galope', { count: 3, height: 92, fps: 26, ms: ms(950) });
+      if (run) audio.sample('galope', { pan: mid, gain: 0.75 });
+      return run;
+    }
+    case 'ariete-de-hierro':
+      return field.ram(from, to, {
+        height: 96,
+        ms: ms(1300),
+        onRoll: () => audio.sample('ariete-rueda', { pan: mid, gain: 0.9 }),
+        onHit: (i) => {
+          audio.sample(`ariete-golpe-${i + 1}`, { pan: dst, gain: 0.7 });
+        },
+      });
+    case 'zapadores':
+      return field.sapper(from, to, { height: 70, fps: 30, onHit: (i) => audio.sample(`pico-${i + 1}`, { pan: dst, gain: 0.7 }) });
+    case 'hostigamiento': {
+      let landed: () => void = () => {};
+      const hit = new Promise<void>((r) => (landed = r));
+      const ride = field.rider(from, to, {
+        height: 88,
+        ms: ms(1100),
+        onThrow: (p) => {
+          audio.sample('jabalina', { pan: mid, gain: 0.6 });
+          void field.missile(p, at, 'javelin', ms(420), Math.min(90, Math.abs(at.x - p.x) * 0.18)).then(landed);
+        },
+      });
+      if (!ride) return null;
+      audio.sample('galope', { pan: src, gain: 0.5 });
+      return hit;
+    }
+    case 'doble-salva': {
+      if (!archer || archer.card !== currentCard || archer.next >= archer.shots.length) {
+        const play = field.shooter(from, to, 'arquero-salva', { height: 76, fps: 24, releases: [15, 57], tip: { x: 0.78, y: 0.2 } });
+        if (!play) return null;
+        archer = { card: currentCard, shots: play.shots, next: 0 };
+      }
+      const shot = archer.shots[archer.next]!;
+      const n = archer.next++;
+      return shot.then((p) => {
+        audio.sample(`arco-${n + 1}`, { pan: src, gain: 0.6 });
+        return field.missile(p, at, 'arrow', ms(700), Math.min(260, Math.abs(at.x - p.x) * 0.38));
+      });
+    }
+    case 'saetas-negras': {
+      const play = field.shooter(from, to, 'ballestero-disparo', { height: 72, fps: 24, releases: [18], tip: { x: 0.97, y: 0.28 } });
+      if (!play) return null;
+      return play.shots[0]!.then((p) => {
+        audio.sample('ballesta', { pan: src, gain: 0.65 });
+        return field.missile(p, at, 'bolt', ms(340), Math.min(40, Math.abs(at.x - p.x) * 0.05));
+      });
+    }
+    case 'catapulta': {
+      const play = field.catapult(from, to, { height: 104 });
+      if (!play) return null;
+      audio.sample('catapulta', { pan: src, gain: 0.7, delay: ms(380) });
+      return play.launch.then((p) => field.missile(p, at, 'stone', ms(760), Math.min(320, Math.abs(at.x - p.x) * 0.45)));
+    }
+    case 'trabuquete-colosal': {
+      const play = field.shooter(from, to, 'trabuquete-disparo', { height: 230, fps: 24, releases: [29], tip: { x: 0.57, y: 0.03 }, carry: { ...TREBUCHET_SLING, size: 0.2, sling: 0.32 } });
+      if (!play) return null;
+      audio.sample('trabuquete', { pan: src, gain: 0.9, delay: ms(150) });
+      return play.shots[0]!.then((p) => {
+        // The stone leaves the sling along its swing, then falls on the castle.
+        const speed = Math.hypot(p.vx ?? 0, p.vy ?? -1) || 1;
+        const reach = Math.hypot(at.x - p.x, at.y - p.y) * 0.5;
+        const ctrl = { x: p.x + ((p.vx ?? 0) / speed) * reach, y: p.y + ((p.vy ?? -1) / speed) * reach };
+        // It flies on at the speed the sling gave it (a quadratic curve starts at 2·reach/time).
+        const flight = Math.max(700, Math.min(1400, (2 * reach) / Math.max(0.2, speed)));
+        return field.missile(p, at, 'stone', ms(flight), 0, (0.2 * 230 * (248 / 220)) / 30, ctrl);
+      });
+    }
+    case 'emboscada': {
+      const fight = field.sapper(from, to, {
+        name: 'emboscada-tajo',
+        height: 118,
+        fps: 30,
+        hits: [12, 36],
+        ambush: true,
+        onHit: (i) => audio.sample(`emboscada-tajo-${i + 1}`, { pan: dst, gain: 0.8 }),
+      });
+      if (fight) audio.sample('emboscada-grito', { pan: dst, gain: 0.7 });
+      return fight;
+    }
+    case 'balista-de-asedio': {
+      const play = field.shooter(from, to, 'balista-disparo', { height: 124, fps: 24, releases: [24], tip: { x: 0.96, y: 0.18 } });
+      if (!play) return null;
+      return play.shots[0]!.then((p) => {
+        audio.sample('balista', { pan: src, gain: 0.8 });
+        return field.missile(p, at, 'spear', ms(300), Math.min(30, Math.abs(at.x - p.x) * 0.04));
+      });
+    }
+    case 'cometa-del-ocaso': {
+      audio.sample('cometa', { pan: dst, gain: 1.2 });
+      return field.comet(from, to, at, ms(820));
+    }
+    default:
+      return null;
+  }
+}
+
 /** The card being resolved is a legendary. */
 function legendaryNow(): boolean {
   if (currentCard === null) return false;
@@ -351,6 +488,7 @@ export const fx = {
   cardLanded(cardId: string, at: Point, combo: boolean, ctx: FxContext): Promise<void> {
     currentCard = cardId;
     blessed.clear();
+    archer = null;
     const card = getCard(cardId);
     const color = SCHOOL_COLOR[card.school];
     const field = ctx.field;
@@ -409,7 +547,12 @@ export const fx = {
     const target = ctx.side(e.target);
     const from = ctx.side(e.source);
     const aimAt = e.kind === 'piercing' || e.wallLoss === 0 ? 'keep' : 'wall';
-    const at = (e.blocked && field.domePoint(target, from)) || field.anchor(target, aimAt);
+    let at = (e.blocked && field.domePoint(target, from)) || field.anchor(target, aimAt);
+    // Saetas Negras shoot almost flat: the bolt goes through the Keep low down, not at its top.
+    if (!e.blocked && e.cause === 'card' && (currentCard === 'saetas-negras' || currentCard === 'balista-de-asedio')) {
+      const base = field.anchor(target, 'base');
+      at = { x: at.x, y: base.y - (base.y - at.y) * 0.45 };
+    }
     const style = attackStyle(e);
     const color = e.cause === 'ultimate' && ultimateHero ? heroColor(ultimateHero) | 0x303030 : DAMAGE_COLOR[e.kind];
     const p = pan(ctx, e.target);
@@ -425,6 +568,11 @@ export const fx = {
       field.flash(0xe8dcff, 0.35, 260);
       audio.play('thunder', 0.5, { pan: p, gain: 0.8 });
     } else {
+      const troop = troopAttack(e, ctx, at);
+      if (troop) await troop;
+      else await projectileAttack(style);
+    }
+    async function projectileAttack(style: ProjectileStyle): Promise<void> {
       const physical = style === 'boulder' || style === 'arrows' || style === 'charge';
       audio.play(physical ? 'launch' : 'launchArcane', 0.5, { pan: pan(ctx, e.source) });
       const flight = style === 'charge' ? 620 : style === 'bolt' ? 380 : style === 'comet' ? 560 : 500;
@@ -626,6 +774,11 @@ export const fx = {
     const at = field.anchor(side, 'keep');
     const p = pan(ctx, seat);
     if (kind === 'burn') {
+      const rain = currentCard === 'lluvia-de-ascuas' && !settings.get().reducedMotion ? field.emberRain(side, ms(1600)) : null;
+      if (rain) {
+        audio.sample('lluvia-ascuas', { pan: p, gain: 1.4 });
+        await wait(ms(900));
+      }
       audio.play('burn', 0.5, { pan: p });
       // The castle catches fire where it stands.
       ignite(field, { x: at.x, y: at.y + 30 });

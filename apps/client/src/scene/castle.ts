@@ -523,6 +523,11 @@ export class Castle extends Container {
     if (this.layoutValue) this.setLayout(this.layoutValue);
   }
 
+  /** Scene x of the castle's edge on its facing side (its Wall's end or the ring's far corner). */
+  frontX(): number | null {
+    return this.layoutValue ? this.nearEdge() : null;
+  }
+
   /** The colour of the castle's flags. */
   get banner(): number {
     return this.bannerColor;
