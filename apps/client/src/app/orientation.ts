@@ -94,16 +94,28 @@ function askDialog(title: string, body: string, actions: HTMLElement[]): void {
  * On a phone in the browser, the first thing the player sees once the game
  * is up: a dialog to play full screen (or, on iPhone, how to get it). Shown
  * again if they leave full screen, unless they turned it down.
+ * Inside another site's frame (itch.io), on any device, the same dialog
+ * recommends full screen once per visit, if the frame allows it.
  */
 export function offerFullscreen(): void {
-  if (!isPhone() || isInstalled() || document.fullscreenElement) return;
+  if (document.fullscreenElement) return;
+  if (EMBEDDED && !isPhone()) {
+    if (!canGoFullscreen()) return;
+    askDialog(t('fullscreenTitle'), t('fullscreenEmbeddedBody'), [
+      // The recommended choice first: on a wide screen the long label puts the buttons one above the other.
+      h('button.btn.primary', { type: 'button', onclick: () => (audio.play('uiClick'), void lockLandscape()) }, t('fullscreenStart')),
+      h('button.btn.ghost', { type: 'button', onclick: () => audio.play('uiBack') }, t('fullscreenLater')),
+    ]);
+    return;
+  }
+  if (!isPhone() || isInstalled()) return;
   if (canGoFullscreen()) {
     const ask = (): void => {
       if (declined || document.fullscreenElement) return;
-      askDialog(t('fullscreenTitle'), t('fullscreenBody'), [
-        h('button.btn.ghost', { type: 'button', onclick: () => (audio.play('uiBack'), (declined = true)) }, t('fullscreenNo')),
+      askDialog(t('fullscreenTitle'), t(EMBEDDED ? 'fullscreenEmbeddedBody' : 'fullscreenBody'), [
+        h('button.btn.ghost', { type: 'button', onclick: () => (audio.play('uiBack'), (declined = true)) }, t(EMBEDDED ? 'fullscreenLater' : 'fullscreenNo')),
         // Browsers only allow full screen and orientation lock from a tap.
-        h('button.btn.primary', { type: 'button', onclick: () => (audio.play('uiClick'), void lockLandscape()) }, t('fullscreenYes')),
+        h('button.btn.primary', { type: 'button', onclick: () => (audio.play('uiClick'), void lockLandscape()) }, t(EMBEDDED ? 'fullscreenStart' : 'fullscreenYes')),
       ]);
     };
     ask();
