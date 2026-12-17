@@ -13,8 +13,12 @@ function hideFloating(): void {
   floating = null;
 }
 
-/** Hover: a large copy of the card next to the element, kept inside the window. */
-function showFloating(anchor: HTMLElement, cardId: CardId): void {
+/**
+ * Hover: a large copy of the card next to the element, kept inside the window.
+ * With `beside`, the card sits to the left of that element (a list along the
+ * right edge), level with the anchor.
+ */
+function showFloating(anchor: HTMLElement, cardId: CardId, beside?: HTMLElement): void {
   hideFloating();
   const width = Math.min(250, Math.round(window.innerHeight * 0.62 * (5 / 7)));
   const card = cardFace(cardId);
@@ -24,12 +28,19 @@ function showFloating(anchor: HTMLElement, cardId: CardId): void {
   const r = anchor.getBoundingClientRect();
   const height = width * (7 / 5);
   const gap = 12;
-  const right = r.right + gap + width <= window.innerWidth - 8;
-  const left = right ? r.right + gap : Math.max(8, r.left - gap - width);
+  const right = !beside && r.right + gap + width <= window.innerWidth - 8;
+  const left = right ? r.right + gap : Math.max(8, (beside ?? anchor).getBoundingClientRect().left - gap - width);
   const top = Math.min(Math.max(8, r.top + r.height / 2 - height / 2), window.innerHeight - height - 8);
   floating.style.left = `${left}px`;
   floating.style.top = `${top}px`;
 }
+
+/** Shows the hover copy of a card left of `beside`, level with `anchor`; only with a mouse. */
+export function showCardPreview(anchor: HTMLElement, cardId: CardId, beside: HTMLElement): void {
+  if (canHover()) showFloating(anchor, cardId, beside);
+}
+
+export const hideCardPreview = hideFloating;
 
 /** Tap or click: the card large in the middle of the screen; any tap or Escape closes it. */
 export function openCardZoom(cardId: CardId): void {

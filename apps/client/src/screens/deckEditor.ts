@@ -4,7 +4,7 @@ import { L, t } from '../app/i18n';
 import { audio } from '../fx/audio';
 import { SCHOOL_ICON, iconSvg } from '../ui/assets';
 import { cardFace } from '../ui/card';
-import { openCardZoom } from '../ui/cardZoom';
+import { hideCardPreview, openCardZoom, showCardPreview } from '../ui/cardZoom';
 
 /**
  * The deck editor: the player's collection on the left, the deck they are
@@ -228,6 +228,28 @@ export function openDeckEditor(opts: DeckEditorOptions): DeckEditor {
   // The deck
   // ---------------------------------------------------------------------------
   const rows = h('div.deck-rows');
+  // A mouse over a row shows the card large, left of the list.
+  let hovered: CardId | null = null;
+  const preview = (): void => {
+    const row = hovered ? rows.querySelector<HTMLElement>(`.deck-row[data-card="${hovered}"]`) : null;
+    if (row) showCardPreview(row, hovered!, rows);
+    else {
+      hovered = null;
+      hideCardPreview();
+    }
+  };
+  rows.addEventListener('mouseover', (e) => {
+    const id = ((e.target as Element).closest('.deck-row') as HTMLElement | null)?.dataset.card as CardId | undefined;
+    // Again after the large view of a card closed, which takes the preview away.
+    if (!id || (id === hovered && document.querySelector('.card-zoom-float'))) return;
+    hovered = id;
+    preview();
+  });
+  rows.addEventListener('mouseleave', () => {
+    hovered = null;
+    hideCardPreview();
+  });
+  rows.addEventListener('scroll', () => hovered && preview(), { passive: true });
   const drawDeck = (flash?: CardId): void => {
     const ids = [...counts.keys()].sort(byCost);
     rows.replaceChildren(
@@ -252,6 +274,8 @@ export function openDeckEditor(opts: DeckEditorOptions): DeckEditor {
         : [h('p.deck-empty', null, t('deckEmpty'))]),
     );
     if (flash) rows.querySelector(`[data-card="${flash}"]`)?.scrollIntoView({ block: 'nearest' });
+    // The rows were rebuilt: keep the card under the mouse shown (or hide it if it left the deck).
+    if (hovered) preview();
   };
 
   // ---------------------------------------------------------------------------
@@ -308,6 +332,7 @@ export function openDeckEditor(opts: DeckEditorOptions): DeckEditor {
   const close = (): void => {
     if (closed) return;
     closed = true;
+    hideCardPreview();
     window.removeEventListener('keydown', onKey, true);
     el.classList.remove('in');
     setTimeout(() => el.remove(), 240);
