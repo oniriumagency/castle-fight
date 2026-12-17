@@ -4,29 +4,41 @@ import { audio } from '../fx/audio';
 import { faceImg } from './assets';
 
 /**
- * The guide of the tutorial: darkens the screen except one element, points at
- * it with an arrow and a hand (a finger on touch screens, the mouse cursor on
- * computers) and shows a short line from Mary beside it.
+ * The guide of the tutorial: lights up one element with a glowing ring, points
+ * at it with a hand (a finger on touch screens, the mouse cursor on computers)
+ * and shows a short line from Mary beside it. It never blocks the screen: the
+ * whole game stays playable underneath.
  *
- * A step waits for the player to act on the element (`until`), or for a tap on
- * "Next" when it only explains something. Every step has "Skip tutorial".
+ * A step that asks for something (`until`, or `done`) moves on as soon as the
+ * player does it. A step that only explains moves on by itself once there has
+ * been time to read it, or sooner when the player taps anywhere. Every step
+ * has "Skip tutorial".
  */
 export interface CoachStep {
-  /** What to light up; null darkens nothing and centres the bubble. Looked up again every frame (screens rebuild). */
+  /** What to light up; null lights nothing and centres the bubble. Looked up again every frame (screens rebuild). */
   target?: (() => Element | null) | null;
   text: string;
   /** The hand: a tap on the target, or a drag from it to `dragTo`. */
   gesture?: 'tap' | 'drag' | null;
   dragTo?: () => Element | null;
-  /** Resolves when the player has done what the step asks; without it the bubble has a "Next" button. */
+  /** Resolves when the player has done what the step asks. */
   until?: (done: () => void) => (() => void) | void;
-  /** Lets touches reach the rest of the screen too (the dark is only a hint). */
-  passThrough?: boolean;
+  /** Checked every frame: true when what the step asks is already done (the player got there first). */
+  done?: () => boolean;
+  /** Checked every frame: false once the step no longer applies (its screen closed); it then ends. */
+  alive?: () => boolean;
   /** Extra room around the target, in pixels. */
   pad?: number;
 }
 
 const finePointer = (): boolean => window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+/** Time to read a line that only explains: a little per letter, within bounds. */
+const readTime = (text: string): number => Math.min(12000, Math.max(4500, 2200 + text.length * 55));
+/** A tap this soon after a line appears does not move it on (it was meant for the line before). */
+const TAP_GRACE = 900;
+/** Something on top (a card opened large, a dialog, the deck editor): the guide waits under it unless its target is inside. */
+const OVERLAYS = '.inspect, .modal-backdrop, .dialogue-layer, .deck-editor, .card-zoom-layer';
 
 const HAND_SVG =
   '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M18 22V9a3 3 0 0 1 6 0v11l1-.2V7a3 3 0 0 1 6 0v13l1 .2V10a3 3 0 0 1 6 0v14l1 .3V16a3 3 0 0 1 6 0v14c0 8-5 15-14 15h-2c-5 0-8-2-11-6l-8-10a3 3 0 0 1 4.5-4L18 29z" fill="#fff6e0" stroke="#2a1606" stroke-width="2" stroke-linejoin="round"/></svg>';
@@ -41,33 +53,45 @@ export interface Coach {
 }
 
 export function createCoach(onSkip?: () => void): Coach {
-  const shades = [0, 1, 2, 3].map(() => h('div.coach-shade'));
   const ring = h('div.coach-ring');
   const hand = h('div.coach-hand');
   hand.innerHTML = finePointer() ? CURSOR_SVG : HAND_SVG;
   hand.classList.toggle('cursor', finePointer());
   const text = h('p.coach-text');
-  const next = h('button.btn.primary.coach-next', { type: 'button' }, t('dialogueNext'));
+  const timer = h('div.coach-timer', null, h('i'));
   const skip = h('button.coach-skip', { type: 'button' }, t('tutorialSkip'));
   const bubble = h(
     'div.coach-bubble.panel',
-    { role: 'dialog', 'aria-live': 'polite' },
+    { role: 'status', 'aria-live': 'polite' },
     h('div.coach-face', null, faceImg('heroes/arquitecta.jpg')),
-    h('div.coach-body', null, text, h('div.coach-actions', null, skip, next)),
+    h('div.coach-body', null, text, h('div.coach-actions', null, skip), timer),
   );
-  const layer = h('div.coach-layer', null, ...shades, ring, hand, bubble);
+  const layer = h('div.coach-layer', null, ring, hand, bubble);
   let frame = 0;
-  let current: { step: CoachStep; finish: (ok: boolean) => void; cleanup?: (() => void) | void } | null = null;
+  let last = 0;
+  let current: {
+    step: CoachStep;
+    finish: (ok: boolean) => void;
+    cleanup?: (() => void) | void;
+    /** Reading time left for a step that only explains (paused while something covers the guide). */
+    left: number;
+    total: number;
+    shownAt: number;
+  } | null = null;
   let skipped = false;
+  let covered = false;
+
+  /** Whether something on top hides the target (or the whole guide, when it points at nothing). */
+  const isCovered = (el: Element | null): boolean =>
+    [...document.querySelectorAll(OVERLAYS)].some((o) => !(el && o.contains(el)) && !o.contains(layer));
 
   const place = (): void => {
     if (!current) return;
     const { step } = current;
-    // A card opened large or a dialog on top: step aside until it closes.
-    const covered = !!document.querySelector('.inspect, .modal-backdrop, .dialogue-layer');
+    const el = step.target?.() ?? null;
+    covered = isCovered(el);
     layer.classList.toggle('covered', covered);
     if (covered) return;
-    const el = step.target?.() ?? null;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     let r: { left: number; top: number; right: number; bottom: number } | null = null;
@@ -76,18 +100,8 @@ export function createCoach(onSkip?: () => void): Coach {
       const pad = step.pad ?? 8;
       if (b.width || b.height) r = { left: b.left - pad, top: b.top - pad, right: b.right + pad, bottom: b.bottom + pad };
     }
-    layer.classList.toggle('pass', !!step.passThrough || !r);
-    if (r) {
-      const [top, bottom, left, right] = shades;
-      Object.assign(top!.style, { left: '0', top: '0', width: `${vw}px`, height: `${Math.max(0, r.top)}px` });
-      Object.assign(bottom!.style, { left: '0', top: `${r.bottom}px`, width: `${vw}px`, height: `${Math.max(0, vh - r.bottom)}px` });
-      Object.assign(left!.style, { left: '0', top: `${r.top}px`, width: `${Math.max(0, r.left)}px`, height: `${r.bottom - r.top}px` });
-      Object.assign(right!.style, { left: `${r.right}px`, top: `${r.top}px`, width: `${Math.max(0, vw - r.right)}px`, height: `${r.bottom - r.top}px` });
-      Object.assign(ring.style, { display: 'block', left: `${r.left}px`, top: `${r.top}px`, width: `${r.right - r.left}px`, height: `${r.bottom - r.top}px` });
-    } else {
-      shades.forEach((s, i) => Object.assign(s.style, i === 0 ? { left: '0', top: '0', width: `${vw}px`, height: `${vh}px` } : { width: '0', height: '0' }));
-      ring.style.display = 'none';
-    }
+    if (r) Object.assign(ring.style, { display: 'block', left: `${r.left}px`, top: `${r.top}px`, width: `${r.right - r.left}px`, height: `${r.bottom - r.top}px` });
+    else ring.style.display = 'none';
 
     // The hand: on the target, or travelling to where the card goes.
     if (r && step.gesture) {
@@ -123,8 +137,20 @@ export function createCoach(onSkip?: () => void): Coach {
     bubble.style.top = `${Math.round(y)}px`;
   };
 
-  const loop = (): void => {
+  const loop = (now: number): void => {
+    const dt = last ? Math.min(100, now - last) : 0;
+    last = now;
     place();
+    if (current?.step.alive && !current.step.alive()) end(true);
+    const c = current;
+    if (c && !covered) {
+      if (c.step.done?.()) end(true);
+      else if (!c.step.until && !c.step.done && !document.hidden) {
+        c.left -= dt;
+        (timer.firstChild as HTMLElement).style.transform = `scaleX(${Math.max(0, c.left / c.total)})`;
+        if (c.left <= 0) end(true);
+      }
+    }
     frame = requestAnimationFrame(loop);
   };
 
@@ -136,11 +162,16 @@ export function createCoach(onSkip?: () => void): Coach {
     c.finish(ok);
   };
 
-  next.addEventListener('click', (e) => {
-    e.stopPropagation();
-    audio.play('uiClick');
-    end(true);
-  });
+  // A line that only explains moves on when the player gets on with the game: any tap, anywhere.
+  const onTap = (): void => {
+    const c = current;
+    if (!c || covered || c.step.until || c.step.done || performance.now() - c.shownAt < TAP_GRACE) return;
+    // After this tap's own handlers, so that the next step sees what it did.
+    setTimeout(() => {
+      if (current === c) end(true);
+    });
+  };
+
   skip.addEventListener('click', (e) => {
     e.stopPropagation();
     audio.play('uiBack');
@@ -149,8 +180,6 @@ export function createCoach(onSkip?: () => void): Coach {
     coach.close();
     onSkip?.();
   });
-  // A tap on the dark does nothing (it only keeps the player on the step).
-  shades.forEach((s) => s.addEventListener('click', (e) => e.stopPropagation()));
 
   const coach: Coach = {
     get skipped() {
@@ -161,17 +190,22 @@ export function createCoach(onSkip?: () => void): Coach {
       end(true);
       if (!layer.isConnected) {
         document.body.appendChild(layer);
+        document.addEventListener('click', onTap, true);
         requestAnimationFrame(() => layer.classList.add('in'));
-        loop();
+        last = 0;
+        frame = requestAnimationFrame(loop);
       }
       text.textContent = step.text;
       audio.play('coachTip');
-      next.style.display = step.until ? 'none' : '';
+      const reads = !step.until && !step.done;
+      timer.hidden = !reads;
+      (timer.firstChild as HTMLElement).style.transform = 'scaleX(1)';
       bubble.classList.remove('pop');
       void bubble.offsetWidth;
       bubble.classList.add('pop');
       return new Promise<boolean>((resolve) => {
-        current = { step, finish: resolve };
+        const total = readTime(step.text);
+        current = { step, finish: resolve, left: total, total, shownAt: performance.now() };
         if (step.until) current.cleanup = step.until(() => end(true));
         place();
       });
@@ -179,6 +213,7 @@ export function createCoach(onSkip?: () => void): Coach {
     close() {
       end(!skipped);
       cancelAnimationFrame(frame);
+      document.removeEventListener('click', onTap, true);
       layer.remove();
       layer.classList.remove('in');
     },

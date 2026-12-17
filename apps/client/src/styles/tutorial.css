@@ -1,4 +1,4 @@
-/* The tutorial guide: dark around one element, a ring, a hand or cursor and Mary's bubble. */
+/* The tutorial guide: a glowing ring on one element, a hand or cursor and Mary's bubble. It never blocks the screen. */
 
 .coach-layer {
   position: fixed;
@@ -13,28 +13,17 @@
   opacity: 1;
 }
 
-.coach-shade {
-  position: fixed;
-  background: rgb(4 3 2 / 72%);
-  pointer-events: auto;
-  transition: all 0.25s ease;
-}
-
-.coach-layer.pass .coach-shade {
-  pointer-events: none;
-}
-
 .coach-ring {
   position: fixed;
   border: 2px solid #ffd36a;
   border-radius: 12px;
-  box-shadow: 0 0 0 3px rgb(255 211 106 / 25%), 0 0 24px rgb(255 190 80 / 60%);
+  box-shadow: 0 0 0 3px rgb(255 211 106 / 30%), 0 0 26px rgb(255 190 80 / 70%), inset 0 0 18px rgb(255 190 80 / 35%);
   animation: coachRing 1.4s ease-in-out infinite;
   transition: all 0.25s ease;
 }
 
 @keyframes coachRing {
-  50% { box-shadow: 0 0 0 7px rgb(255 211 106 / 12%), 0 0 34px rgb(255 190 80 / 80%); }
+  50% { box-shadow: 0 0 0 8px rgb(255 211 106 / 14%), 0 0 40px rgb(255 190 80 / 90%), inset 0 0 26px rgb(255 190 80 / 50%); }
 }
 
 .coach-hand {
@@ -128,9 +117,9 @@
 .coach-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 10px;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .coach-skip {
@@ -144,9 +133,24 @@
   cursor: pointer;
 }
 
-.coach-next {
-  min-height: 34px;
-  padding: 4px 16px;
+/* How long until a line that only explains moves on by itself. */
+.coach-timer {
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: rgb(255 240 210 / 12%);
+  overflow: hidden;
+}
+
+.coach-timer[hidden] {
+  display: none;
+}
+
+.coach-timer i {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  transform-origin: left center;
 }
 
 @media (max-height: 560px) {

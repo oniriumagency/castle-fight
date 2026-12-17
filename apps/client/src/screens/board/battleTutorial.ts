@@ -71,14 +71,13 @@ export function startBattleGuide(session: MatchSession, root: HTMLElement, opts:
       text,
       gesture: 'drag',
       dragTo: q('.board-field'),
-      passThrough: true,
       until: (done) => void until(played).then(done),
     });
 
   /** Points at Ready and waits for the turn to pass. */
   const readyStep = async (): Promise<boolean> => {
     if (!view || !myTurn(view) || !(await shown(q('.ready-btn')))) return true;
-    return step({ target: q('.ready-btn'), text: t('tutReady'), gesture: 'tap', passThrough: true, until: (done) => void until((v) => !myTurn(v)).then(done) });
+    return step({ target: q('.ready-btn'), text: t('tutReady'), gesture: 'tap', until: (done) => void until((v) => !myTurn(v)).then(done) });
   };
 
   const guided = async (): Promise<void> => {
@@ -120,8 +119,8 @@ export function startBattleGuide(session: MatchSession, root: HTMLElement, opts:
     // A later turn: reading and discarding, then the menu.
     await until((v) => myTurn(v) && v.actionsLeft > 0 && v.turn >= 5);
     await sleep(1200);
-    if (!(await step({ target: q('.hand'), text: t(finePointer ? 'tutReadMouse' : 'tutRead'), passThrough: true, pad: 2 }))) return;
-    if (!(await step({ target: q('.hand'), text: t('tutDiscard'), passThrough: true, pad: 2 }))) return;
+    if (!(await step({ target: q('.hand'), text: t(finePointer ? 'tutReadMouse' : 'tutRead'), pad: 2 }))) return;
+    if (!(await step({ target: q('.hand'), text: t('tutDiscard'), pad: 2 }))) return;
     if (!(await step({ target: q('.menu-btn'), text: t('tutMenu') }))) return;
     getCoach().close();
     tutorial.mark('battle');
@@ -162,9 +161,9 @@ export function startBattleGuide(session: MatchSession, root: HTMLElement, opts:
       if (ev.type === 'cardPlayed' && ev.player === me && getEnchantmentModifiers(ev.cardId)) tip('enchant', { target: q('.side-0 .enchants'), text: t('tutTipEnchant') });
     }
     if (!myTurn(v)) return;
-    if (v.players[me]?.ultimateReady) tip('ultimate', { target: q('.ult-hero'), text: t('tutTipUltimate'), gesture: 'tap', passThrough: true });
+    if (v.players[me]?.ultimateReady) tip('ultimate', { target: q('.ult-hero'), text: t('tutTipUltimate'), gesture: 'tap' });
     const combo = v.players[me]?.hand.find((c) => c.cardId && hasCombo(c.cardId));
-    if (combo) tip('combo', { target: () => root.querySelector(`.hand .hand-card[data-uid="${combo.uid}"]`), text: t('tutTipCombo'), passThrough: true });
+    if (combo) tip('combo', { target: () => root.querySelector(`.hand .hand-card[data-uid="${combo.uid}"]`), text: t('tutTipCombo') });
   };
 
   function stop(): void {

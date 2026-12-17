@@ -427,11 +427,13 @@ export function campaignScreen(after: BattleOutcome | null = null, retry = false
     const first = 'bastion-a';
     const steps: CoachStep[] = [
       { target: node('valdepiedra'), text: t('tutMapHome'), pad: 14 },
-      { target: node(first), text: t('tutMapPick'), gesture: 'tap', pad: 14, until: clickOn(() => el.querySelector(`[data-territory="${first}"]`)) },
-      { target: () => el.querySelector('.campaign-rewards'), text: t('tutMapPanel'), passThrough: true },
+      { target: node(first), text: t('tutMapPick'), gesture: 'tap', pad: 14, done: () => selected === first },
+      { target: () => el.querySelector('.campaign-rewards'), text: t('tutMapPanel') },
       { target: () => el.querySelector('.campaign-attack'), text: t('tutMapAttack'), gesture: 'tap', until: clickOn(() => el.querySelector('.campaign-attack')) },
     ];
     for (const step of steps) {
+      // The player may race ahead (challenge before the guide gets there): the battle is on, the map guide is over.
+      if (!el.isConnected || busy) return coach.close();
       if (!(await coach.show(step))) return;
     }
     coach.close();
@@ -488,7 +490,7 @@ export function campaignScreen(after: BattleOutcome | null = null, retry = false
     const coach = createCoach();
     tutorial.markTip('deck');
     if (veteran) {
-      await coach.show({ target: button, text: t('tutDeckVeteran'), passThrough: true });
+      await coach.show({ target: button, text: t('tutDeckVeteran') });
       coach.close();
       return;
     }
@@ -499,16 +501,21 @@ export function campaignScreen(after: BattleOutcome | null = null, retry = false
     if (!editor) return coach.close();
     const inside = (selector: string) => (): Element | null => editor.querySelector(selector);
     const freshTile = (): Element | null => editor.querySelector('.deck-tile:has(.deck-tile-new):not(.in)') ?? editor.querySelector('.deck-tile:has(.deck-tile-new)');
+    // The deck as it was when the editor opened: once it changes, the player has added (or taken out) a card.
+    const counter = (): string => editor.querySelector('.deck-counter')?.textContent ?? '';
+    const before = counter();
+    const changed = (): boolean => counter() !== before;
     const steps: CoachStep[] = [
       { target: inside('.deck-grid'), text: t('tutDeckCollection'), pad: 4 },
-      { target: freshTile, text: t('tutDeckAdd'), gesture: 'tap', pad: 10, until: clickOn(freshTile) },
-      { target: inside('.deck-list'), text: t('tutDeckList'), passThrough: true, pad: 4, until: clickOn(inside('.deck-rows')) },
+      { target: freshTile, text: t('tutDeckAdd'), gesture: 'tap', pad: 10, done: changed },
+      { target: inside('.deck-list'), text: t('tutDeckList'), pad: 4, until: clickOn(inside('.deck-rows')) },
       { target: inside('.deck-counter'), text: t('tutDeckRules') },
       { target: () => (editor.querySelector('.deck-curve')?.getBoundingClientRect().width ? editor.querySelector('.deck-curve') : editor.querySelector('.deck-schools')), text: t('tutDeckBalance') },
-      { target: inside('.deck-save'), text: t('tutDeckSave'), passThrough: true },
+      { target: inside('.deck-save'), text: t('tutDeckSave'), gesture: 'tap', until: clickOn(inside('.deck-save')) },
     ];
     for (const step of steps) {
-      if (!editor.isConnected || !(await coach.show(step))) break;
+      // Saved or cancelled: the guide ends with the editor, wherever it was.
+      if (!editor.isConnected || !(await coach.show({ ...step, alive: () => editor.isConnected }))) break;
     }
     coach.close();
   };
