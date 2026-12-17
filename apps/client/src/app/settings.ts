@@ -2,7 +2,7 @@ import type { Locale } from '@cardcraft-castles/engine';
 
 export interface Settings {
   locale: Locale;
-  /** The player picked the language themselves; otherwise the game is in Spanish. */
+  /** The player picked the language themselves; otherwise it follows the browser (English if unsure). */
   localeChosen: boolean;
   nickname: string;
   /** 0..1 */
@@ -24,11 +24,31 @@ export interface Settings {
 
 const KEY = 'cardcraft-castles:settings';
 
+/**
+ * The language to start in when the player has not picked one: the first of
+ * the browser's preferred languages that the game speaks, and English when
+ * none is. On itch.io the game runs in an iframe from another domain and
+ * cannot read the page's language, so the browser's is the only signal.
+ */
+export function browserLocale(
+  languages: readonly string[] | undefined = typeof navigator === 'undefined'
+    ? undefined
+    : navigator.languages?.length
+      ? navigator.languages
+      : [navigator.language],
+): Locale {
+  for (const tag of languages ?? []) {
+    const base = tag?.toLowerCase().split(/[-_]/)[0];
+    if (base === 'es' || base === 'en') return base;
+  }
+  return 'en';
+}
+
 function defaults(): Settings {
   const prefersReduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   return {
-    // Spanish first, whatever the phone's language: English is one tap away in the menu.
-    locale: 'es',
+    // The browser's language; the menu switches it and the choice is remembered.
+    locale: browserLocale(),
     localeChosen: false,
     nickname: '',
     masterVolume: 0.8,
