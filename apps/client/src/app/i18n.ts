@@ -417,6 +417,12 @@ const STRINGS = {
   },
   fullscreenYes: { es: 'Pantalla completa', en: 'Full screen' },
   fullscreenNo: { es: 'Ahora no', en: 'Not now' },
+  fullscreenEmbeddedBody: {
+    es: 'Para una mejor experiencia, juega Cardcraft: Castles a pantalla completa.',
+    en: 'For the best experience, play Cardcraft: Castles full screen.',
+  },
+  fullscreenStart: { es: 'Iniciar pantalla completa (recomendado)', en: 'Go full screen (recommended)' },
+  fullscreenLater: { es: 'Lo haré luego...', en: "I'll do it later..." },
   fullscreenIosBody: {
     es: 'En iPhone, toca Compartir y luego «Añadir a pantalla de inicio»: el juego se abrirá desde ahí a pantalla completa.',
     en: 'On iPhone, tap Share and then “Add to Home Screen”: the game will open from there full screen.',
