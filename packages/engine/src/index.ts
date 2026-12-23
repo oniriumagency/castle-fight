@@ -11,7 +11,7 @@
 
 export type * from './types';
 
-export { EXCLUSIVE_CARD_DEPTH, createGame, type GameOptions, type SeatOptions } from './setup';
+export { createGame, type GameOptions, type SeatOptions } from './setup';
 export {
   applyAction,
   legalActions,

@@ -92,7 +92,7 @@ export const CHANGELOG: ChangelogRelease[] = [
         title: { es: 'Solo en tu mazo', en: 'Only in your deck' },
         points: [
           { icon: 'sword', text: { es: 'Tus cartas Divinas entran en tu mazo en cada partida: contra la IA, en línea y en la Campaña. Nadie más las tiene.', en: 'Your Divine cards join your deck in every game: against the AI, online and in the Campaign. Nobody else has them.' } },
-          { icon: 'clock', text: { es: 'Llegan pronto: cada una se baraja entre las primeras 20 cartas de tu mazo.', en: 'They come early: each one is shuffled into the first 20 cards of your deck.' } },
+          { icon: 'clock', text: { es: 'Se barajan al azar con el resto del mazo, como cualquier otra carta.', en: 'They are shuffled at random with the rest of the deck, like any other card.' } },
           { icon: 'scroll', text: { es: 'Si ya tomaste La Corona, la carta de ese héroe ya es tuya.', en: 'If you already took the Crown, that hero’s card is already yours.' } },
         ],
       },
