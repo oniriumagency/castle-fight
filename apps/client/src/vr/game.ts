@@ -660,7 +660,7 @@ export class VrGame {
       this.discard.set(t('discard'));
     }
     if (this.time >= this.statusHeld) {
-      signText(this.status, view.phase === 'finished' ? '' : this.myMove ? vt('yourMove') : view.active !== ME ? vt('thinking') : '', { size: 42 });
+      signText(this.status, this.playing || view.phase === 'finished' ? '' : this.myMove ? vt('yourMove') : view.active !== ME ? vt('thinking') : '', { size: 42 });
     }
     signText(this.pile, vt('discardHere'), { size: 50, color: this.held ? '#ffb09a' : '#9c93a8' });
     for (const card of this.hand) {
