@@ -52,6 +52,7 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     target: 'es2022',
-    ...(mode === 'itch' ? { outDir: 'dist-itch' } : {}),
+    // The VR version is a second page (`/vr/`); itch.io only gets the flat game.
+    ...(mode === 'itch' ? { outDir: 'dist-itch' } : { rollupOptions: { input: ['index.html', 'vr/index.html'] } }),
   },
 }));

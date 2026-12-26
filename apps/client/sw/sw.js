@@ -34,6 +34,7 @@ const NAVIGATION_TIMEOUT = 4000;
 const scope = self.registration.scope;
 const abs = (path) => new URL(path, scope).href;
 const PAGE = abs('./');
+const VR_PAGE = abs('vr/');
 const API = abs('api/');
 
 /** url -> hash of the files already in this version's cache. */
@@ -164,10 +165,12 @@ async function partial(request, res) {
 }
 
 async function navigation(request) {
+  // The VR version is a page of its own: each one keeps its own saved copy.
+  const page = request.url.startsWith(VR_PAGE) ? VR_PAGE : PAGE;
   const network = fetch(request).then(async (res) => {
     if (res.ok && (res.headers.get('content-type') ?? '').includes('text/html')) {
       const cache = await caches.open(CACHE);
-      await cache.put(PAGE, (await clean(res)).clone());
+      await cache.put(page, (await clean(res)).clone());
     }
     return res;
   });
@@ -179,7 +182,7 @@ async function navigation(request) {
   } catch {
     // Offline: the saved page below.
   }
-  const saved = await cached(PAGE);
+  const saved = await cached(page);
   if (saved) return saved;
   return network;
 }

@@ -62,6 +62,17 @@ Los efectos de sonido y visuales son originales y se generan en el navegador: no
 
 Ajustes: volumen general, música y efectos, silenciar todo (también con la tecla M), calidad de efectos, sacudida de pantalla y movimiento reducido. El botón del altavoz (menú y partida) abre ahí mismo un panel con los tres volúmenes y Silenciar todo (`ui/muteButton.ts`).
 
+## Versión VR (Meta Quest)
+
+`/cardcraft-castles/vr/` es una segunda página (`vr/index.html`, código en `src/vr/`) que muestra una partida contra la IA alrededor del jugador, con three.js y WebXR. Usa las mismas reglas, IA, ilustraciones, sonidos y ajustes; el juego plano no carga nada de ella.
+
+- **Entrada**: en un Meta Quest, abrir el juego lleva a `vr/` (`src/vr/launch.ts`), salvo con un enlace de sala o con `?plano` en la dirección. El navegador exige una pulsación para entrar en modo envolvente; instalado como app, el juego intenta entrar solo.
+- **Castillos** (`castle3d.ts`): se hacen con los recortes de los castillos pintados. El contorno da el radio a cada altura y la pintura envuelve la torre; lo que sobresale de un solo lado queda como recorte plano. Crecer es subir la pieza, que empieza bajo tierra.
+- **Escenario** (`world.ts`): cielo en cúpula, montañas en anillo, suelo real y la atalaya donde está el jugador.
+- **Partida** (`game.ts`): usa `LocalSession` con su propia partida guardada (`cardcraft-castles:vr-game`). Se apunta con el mando (o la mano) y se agarra la carta con el gatillo; un toque corto la muestra grande. La palanca cambia el tamaño del valle. La vista nunca tiembla: los golpes se sienten en el mando.
+- **Sin visor**: la página ofrece «Ver en esta pantalla», la misma escena con el ratón.
+- **Rendimiento**: el Quest 2 dibuja todo dos veces, 72 veces por segundo. Mantén por debajo de unas 100 llamadas de dibujo por ojo (ahora unas 80) y sin luces ni sombras en tiempo real.
+
 ## Jugar sin conexión
 
 En las compilaciones (no en `pnpm dev`) un service worker guarda el juego en el dispositivo, así que la campaña, la IA y dos jugadores funcionan sin internet. `sw/plugin.ts` escribe `dist/sw.js` a partir de `sw/sw.js` con la lista de archivos y un hash del contenido de cada uno; `src/app/offline.ts` lo registra.
