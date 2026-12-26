@@ -2,6 +2,7 @@ import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import { offlineCache } from './sw/plugin';
+import { openInVr } from './vr/plugin';
 
 /** `0.1.0+abc1234`: the package version and the commit, shown in player reports. */
 function appVersion(): string {
@@ -39,7 +40,7 @@ function itchPage(): Plugin {
 
 export default defineConfig(({ mode }) => ({
   base: mode === 'itch' ? './' : GAME_PATH,
-  plugins: mode === 'itch' ? [itchPage()] : [offlineCache()],
+  plugins: mode === 'itch' ? [itchPage()] : [openInVr(), offlineCache()],
   define: {
     __APP_VERSION__: JSON.stringify(appVersion()),
   },

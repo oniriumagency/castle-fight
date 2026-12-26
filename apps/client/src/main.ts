@@ -40,7 +40,6 @@ import { tutorial } from './game/tutorial';
 import { joinOnline, watchOnline } from './screens/online';
 import { initFeedback } from './ui/feedback';
 import { toggleMute } from './ui/muteButton';
-import { goToVr } from './vr/launch';
 
 function applyDocumentSettings(): void {
   const s = settings.get();
@@ -49,8 +48,6 @@ function applyDocumentSettings(): void {
 }
 
 async function boot(): Promise<void> {
-  // On a Meta Quest the game opens in its VR version.
-  if (await goToVr(roomIdFromUrl(location.href) !== null)) return;
   applyDocumentSettings();
   settings.subscribe(applyDocumentSettings);
   initErrorReporting();

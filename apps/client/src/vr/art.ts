@@ -8,6 +8,12 @@ import { artUrl } from '../ui/assets';
  */
 
 const images = new Map<string, Promise<HTMLImageElement>>();
+const progress = { done: 0, total: 0 };
+
+/** How many of the images asked for so far have arrived. */
+export function loadedImages(): Readonly<typeof progress> {
+  return progress;
+}
 
 export function loadImage(path: string): Promise<HTMLImageElement> {
   let pending = images.get(path);
@@ -15,7 +21,9 @@ export function loadImage(path: string): Promise<HTMLImageElement> {
     const img = new Image();
     img.decoding = 'async';
     img.src = path.startsWith('data:') || path.startsWith('blob:') ? path : artUrl(path);
+    progress.total++;
     pending = img.decode().then(() => img);
+    void pending.catch(() => undefined).then(() => progress.done++);
     // A dropped download may be asked for again later.
     pending.catch(() => images.delete(path));
     images.set(path, pending);

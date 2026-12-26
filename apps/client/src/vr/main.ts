@@ -15,12 +15,12 @@ import { initErrorReporting, reportProblem } from '../app/errorReport';
 import { initOffline } from '../app/offline';
 import { settings } from '../app/settings';
 import { audio } from '../fx/audio';
+import { loadedImages } from './art';
 import { Effects } from './effects';
 import { VrGame } from './game';
 import { loadEmblems, loadFonts } from './panels';
 import { Pointers } from './pointers';
 import { vt } from './text';
-import { FLAT_PARAM, vrSupported } from './launch';
 import { GROUND_Y, buildWorld, type World } from './world';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -31,6 +31,8 @@ const note = $('vr-note');
 
 /** Eye height on a normal screen, and the starting guess in the headset. */
 const EYE = 1.5;
+/** `?plano` in the address keeps the flat version in the headset (see `vr/plugin.ts`). */
+const FLAT_PARAM = 'plano';
 const ZOOM = { min: 0.35, max: 1.5 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -45,6 +47,15 @@ const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
 /** Holds the camera and the controllers: turning it puts the castles in front of the player. */
 const rig = new THREE.Group();
 rig.add(camera);
+/** A dark veil before the eyes: the valley fades in once it is ready and the player is in place. */
+const veil = new THREE.Mesh(
+  new THREE.SphereGeometry(0.4, 12, 8),
+  new THREE.MeshBasicMaterial({ color: 0x0d1020, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false }),
+);
+veil.renderOrder = 100;
+veil.frustumCulled = false;
+veil.visible = false;
+camera.add(veil);
 const table = new THREE.Group();
 table.position.y = EYE;
 scene.add(rig, table);
@@ -56,6 +67,8 @@ let game: VrGame | null = null;
 let previewing = false;
 /** Frames left before placing the player, while the headset finds its position. */
 let settle = 0;
+/** For how long the head has been away from the height of the table. */
+let adrift = 0;
 let zoom = 1;
 
 function resize(): void {
@@ -78,6 +91,7 @@ function centre(): void {
   // Sitting on the floor or a headset with no floor level: the table stays within reach.
   if (position.y < 0.6) rig.position.y = 1.1 - position.y;
   table.position.y = position.y + rig.position.y;
+  adrift = 0;
 }
 
 let last = performance.now();
@@ -96,6 +110,10 @@ function frame(): void {
     if (presenting && settle > 0 && camera.position.lengthSq() > 0 && --settle === 0) centre();
     rig.updateMatrixWorld(true);
     camera.getWorldPosition(head);
+    if (presenting) followHeight(dt);
+    const lift = veil.material.opacity + (settle > 0 ? 1 : -dt / 0.9);
+    veil.material.opacity = Math.min(1, Math.max(0, lift));
+    veil.visible = presenting && veil.material.opacity > 0;
     pointers.update(presenting);
     const stick = presenting ? pointers.stick() : 0;
     if (stick && world) setZoom(zoom * Math.exp(stick * dt * 0.9));
@@ -109,6 +127,13 @@ function frame(): void {
     failed = true;
   }
   renderer.render(scene, camera);
+}
+
+/** Sitting down or standing up: after a moment the table glides to the new height. Leaning does not move it. */
+function followHeight(dt: number): void {
+  const gap = head.y - table.position.y;
+  adrift = Math.abs(gap) > 0.2 ? adrift + dt : Math.abs(gap) < 0.02 ? 0 : adrift && adrift > 1.2 ? adrift : 0;
+  if (adrift > 1.2) table.position.y += gap * (1 - Math.exp(-dt * 3));
 }
 
 /** The valley from a scale model on a table to its full size. */
@@ -139,6 +164,13 @@ const loading = (async () => {
     },
   });
   pointers.onRelease = (pointer) => game!.drop(pointer);
+  await game.prepare();
+  // Everything goes to the graphics card now, not in the first seconds inside the headset.
+  await renderer.compileAsync(scene, camera).catch(() => undefined);
+  scene.traverse((o) => {
+    const map = o instanceof THREE.Mesh ? ((o.material as THREE.MeshBasicMaterial).map ?? null) : null;
+    if (map) renderer.initTexture(map);
+  });
   // Local tooling (screenshots, tests in an emulated headset) drives the scene from here.
   if (import.meta.env.DEV) Object.assign(window, { __vr: { scene, camera, rig, table, renderer, game, world, effects, pointers, setZoom } });
 })();
@@ -148,7 +180,7 @@ async function startGame(): Promise<void> {
   await loading;
   if (started) return;
   started = true;
-  game!.openMenu();
+  void game!.open();
 }
 
 let entering = false;
@@ -168,6 +200,9 @@ async function enterVr(quiet = false): Promise<void> {
       resize();
     });
     settle = 12;
+    veil.material.opacity = 1;
+    // Steady rather than high: the Quest 2 may otherwise ask for 90 images a second.
+    if (session.supportedFrameRates?.includes(72)) void session.updateTargetFrameRate?.(72)?.catch(() => undefined);
     await renderer.xr.setSession(session);
     page.hidden = true;
     renderer.xr.getReferenceSpace()?.addEventListener('reset', () => (settle = 2));
@@ -227,6 +262,38 @@ function mouseControls(): void {
   canvas.addEventListener('wheel', (e) => previewing && world && setZoom(zoom * Math.exp(-e.deltaY * 0.0008)), { passive: true });
 }
 
+async function vrSupported(): Promise<boolean> {
+  try {
+    return (await navigator.xr?.isSessionSupported('immersive-vr')) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/** Both buttons wait for the valley, with how much of it has arrived. */
+async function waitForValley(): Promise<void> {
+  const buttons = [enterBtn, previewBtn];
+  const labels = buttons.map((b) => b.textContent);
+  let shown = 0;
+  const show = (): void => {
+    const { done, total } = loadedImages();
+    // The total grows as the castles' lists arrive: the number only goes up.
+    shown = Math.max(shown, total ? Math.min(99, Math.round((done / Math.max(total, 60)) * 100)) : 0);
+    for (const b of buttons) {
+      b.disabled = true;
+      b.textContent = vt('loading', { n: shown });
+    }
+  };
+  show();
+  const timer = setInterval(show, 150);
+  await loading.catch(() => undefined);
+  clearInterval(timer);
+  buttons.forEach((b, i) => {
+    b.disabled = !game;
+    b.textContent = labels[i]!;
+  });
+}
+
 async function boot(): Promise<void> {
   initErrorReporting();
   initOffline();
@@ -252,6 +319,8 @@ async function boot(): Promise<void> {
 
   const supported = await vrSupported();
   enterBtn.hidden = !supported;
+  // Coming in before the valley is there would leave the player in the dark.
+  await waitForValley();
   previewBtn.classList.toggle('main', !supported);
   previewBtn.addEventListener('click', enterPreview);
   if (!supported) {

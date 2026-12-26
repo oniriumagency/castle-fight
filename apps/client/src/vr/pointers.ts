@@ -70,6 +70,9 @@ export class Pointers {
       });
       object.addEventListener('selectstart', () => pointer.target?.press(pointer));
       object.addEventListener('selectend', () => this.onRelease(pointer));
+      // Closing the hand on the grip grabs too: it is what many players try first.
+      object.addEventListener('squeezestart', () => pointer.target?.press(pointer));
+      object.addEventListener('squeezeend', () => this.onRelease(pointer));
       this.hands.push({ pointer, object });
       this.all.push(pointer);
     }

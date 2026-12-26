@@ -213,15 +213,26 @@ function scatter(rnd: () => number, count: number, near: number, far: number, si
     const z = -Math.cos(a) * r;
     // Clear of the castles and of the space between them and the player.
     if (Math.abs(x) < 6.4 && z < -1.5 && z > -9.5 && size[1] > 0.6) continue;
-    if (Math.hypot(Math.abs(x) - 3.2, z + 6.2) < 2.5) continue;
+    if (Math.hypot(Math.abs(x) - 3.05, z + 5.7) < 2.6) continue;
     spots.push({ x, z, height: size[0] + rnd() * (size[1] - size[0]), frame: frames[Math.floor(rnd() * frames.length)]! });
   }
   return spots;
 }
 
+/** A painted wall without its ragged, see-through sides: repeated, they would leave a slit at every joint. */
+async function masonry(path: string): Promise<THREE.Texture> {
+  const image = await loadImage(path);
+  const edge = 14;
+  const c = document.createElement('canvas');
+  c.width = image.width - edge * 2;
+  c.height = image.height;
+  c.getContext('2d')!.drawImage(image, -edge, 0);
+  return textureOf(c);
+}
+
 /** The watchtower under the player's feet, with a low parapet. */
 async function watchtower(): Promise<THREE.Group> {
-  const [crown, shaft] = await Promise.all([loadTexture('castles/arquitecta/wall-crown.webp'), loadTexture('castles/arquitecta/wall-shaft.webp')]);
+  const [crown, shaft] = await Promise.all([masonry('castles/arquitecta/wall-crown.webp'), masonry('castles/arquitecta/wall-shaft.webp')]);
   const group = new THREE.Group();
   crown.wrapS = shaft.wrapS = shaft.wrapT = THREE.MirroredRepeatWrapping;
   crown.repeat.x = 6;
@@ -242,7 +253,8 @@ async function watchtower(): Promise<THREE.Group> {
   trunk.position.y = -1.38;
   const paving = shaft.clone();
   paving.repeat.set(2, 2);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(radius, 40), new THREE.MeshBasicMaterial({ map: paving, color: 0x9d9184 }));
+  // In rings, not one fan of long triangles from under the player: those lose their texture when cut by the view.
+  const floor = new THREE.Mesh(new THREE.RingGeometry(0.001, radius, 40, 6), new THREE.MeshBasicMaterial({ map: paving, color: 0x9d9184 }));
   floor.rotation.x = -Math.PI / 2;
   group.add(rim, trunk, floor);
   return group;

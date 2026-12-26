@@ -4,13 +4,11 @@ import {
   RESOURCES,
   RESOURCE_NAMES,
   TERMS,
-  WORKER_NAMES,
   costResource,
   effectiveCost,
   enchantmentLife,
   getBattleEvent,
   getCard,
-  getHero,
   isBoostActive,
   isHeroId,
   legalActions,
@@ -18,7 +16,6 @@ import {
   type GameEvent,
   type HeroId,
   type PlayerId,
-  type PlayerPublicState,
   type PlayerView,
   type School,
 } from '@cardcraft-castles/engine';
@@ -32,7 +29,8 @@ import { LocalSession, hasSavedGame } from '../game/localSession';
 import type { SessionEvent } from '../game/session';
 import { RESOURCE_COLOR } from '../ui/assets';
 import { heroCss } from '../ui/theme';
-import { textureOf } from './art';
+import { BRAND_ORANGE, logoSvg } from '../ui/logo';
+import { loadImage, textureOf } from './art';
 import { Castle3D } from './castle3d';
 import { easeInOut, easeOut, type Effects, type Shot } from './effects';
 import { BODY, Button, CARD_RATIO, GOLD, PAPER, Panel, TITLE, cardBackCanvas, cardCanvas, drawEmblem, heroCanvas, plate, signText } from './panels';
@@ -47,6 +45,10 @@ import { vt } from './text';
  */
 
 const SAVE_KEY = 'cardcraft-castles:vr-game';
+/** Set once the player has played a card by hand: the first steps are not explained again. */
+const GUIDE_KEY = 'cardcraft-castles:vr-guide';
+/** How far under the ground the castles wait before the opening. */
+const SUNK = 5.6;
 const PREFS_KEY = 'cardcraft-castles:vr-prefs';
 
 const ME: PlayerId = 0;
@@ -54,8 +56,14 @@ const CARD_W = 0.172;
 const CARD_H = CARD_W * CARD_RATIO;
 /** Distance from the eyes to the hand, and between neighbouring cards along the arc. */
 const HAND_R = 0.78;
-const HAND_STEP = 0.236;
+const HAND_STEP = 0.195;
+/** Where the discard pile and the way out are, to each side of the hand. */
+const EDGE = 53;
 const HAND_Y = -0.46;
+
+/** The castles stand this far to each side and ahead, in metres. */
+export const CASTLE_X = 3.05;
+export const CASTLE_Z = -5.7;
 
 const SCHOOL_CUE: Record<School, Cue> = { construccion: 'playConstruccion', asalto: 'playAsalto', arcano: 'playArcano' };
 const SCHOOL_COLOR: Record<School, string> = { construccion: '#ffc45a', asalto: '#ff6a4a', arcano: '#7fd6ff' };
@@ -70,10 +78,27 @@ const EVENT_CUE: Record<string, Cue> = {
 /** Assault cards that fire arrows or send troops, rather than throw stones. */
 const ARROWS = /saeta|salva|hostiga|escaramuza|emboscada|lancero|caballeria|balista|hueste/;
 
+/** The official logo as a picture. */
+function logoImage(): Promise<HTMLImageElement> {
+  const svg = logoSvg().replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" `).replace('currentColor', BRAND_ORANGE);
+  return loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+}
+
 /** Where a sign goes: `angle` in degrees to the right, `y` from the eyes, `r` metres away. */
 function at(angle: number, y: number, r: number): THREE.Vector3 {
   const a = (angle * Math.PI) / 180;
   return new THREE.Vector3(Math.sin(a) * r, y, -Math.cos(a) * r);
+}
+
+/**
+ * Drawing a card takes a few milliseconds. One at a time, with a frame between
+ * them, a new hand does not make the headset stutter.
+ */
+let painting: Promise<unknown> = Promise.resolve();
+function queued<T>(paint: () => Promise<T>): Promise<T> {
+  const next = painting.then(paint);
+  painting = next.catch(() => undefined).then(() => new Promise((resolve) => setTimeout(resolve, 12)));
+  return next;
 }
 
 class CardMesh {
@@ -96,10 +121,12 @@ class CardMesh {
   }
 
   async paint(cost: number, dimmed: boolean, boosted: boolean): Promise<void> {
-    const look = `${cost}|${dimmed}|${boosted}`;
+    // Dimming is a tint: when resources change, no card has to be drawn again.
+    this.face.material.color.setScalar(dimmed ? 0.42 : 1);
+    const look = `${cost}|${boosted}`;
     if (look === this.look) return;
     this.look = look;
-    const canvas = await cardCanvas(this.cardId, { cost, dimmed, boosted });
+    const canvas = await queued(() => cardCanvas(this.cardId, { cost, boosted }));
     if (look !== this.look) return;
     this.face.material.map?.dispose();
     this.face.material.map = textureOf(canvas);
@@ -145,8 +172,8 @@ export interface GameDeps {
 export class VrGame {
   private readonly castles: (Castle3D | null)[] = [null, null];
   private readonly spots = [new THREE.Group(), new THREE.Group()];
-  private readonly labels = [new Panel(640, 210, 1.7), new Panel(640, 210, 1.7)];
-  private readonly boards = [new Panel(640, 760, 0.52), new Panel(640, 760, 0.52)];
+  /** One sign over each castle with everything about its player. */
+  private readonly labels = [new Panel(800, 440, 2.35), new Panel(800, 440, 2.35)];
   private readonly banner = new Panel(1024, 190, 1.5);
   private readonly status = new Panel(1024, 100, 0.95);
   private readonly pile = new Panel(420, 560, 0.2);
@@ -165,6 +192,7 @@ export class VrGame {
   private run = 0;
   private hand: HandCard[] = [];
   private held: Held | null = null;
+  private heldAim: 'play' | 'discard' | 'back' | null = null;
   private selected: HandCard | null = null;
   private lastSchool: School = 'construccion';
   private lastCard = '';
@@ -183,8 +211,8 @@ export class VrGame {
 
   constructor(private readonly deps: GameDeps) {
     const { field } = deps;
-    this.spots[0]!.position.set(-3.25, 0, -6.3);
-    this.spots[1]!.position.set(3.25, 0, -6.3);
+    this.spots[0]!.position.set(-CASTLE_X, 0, CASTLE_Z);
+    this.spots[1]!.position.set(CASTLE_X, 0, CASTLE_Z);
     this.spots[0]!.rotation.y = 0.42;
     this.spots[1]!.rotation.y = -0.42;
     field.add(...this.spots);
@@ -196,17 +224,15 @@ export class VrGame {
     });
 
     this.back = new THREE.MeshBasicMaterial({ map: textureOf(cardBackCanvas()), alphaTest: 0.5, fog: false });
-    this.place(this.boards[0]!.mesh, at(-48, -0.12, 1.5));
-    this.place(this.boards[1]!.mesh, at(48, -0.12, 1.5));
-    this.place(this.banner.mesh, at(0, 0.62, 2.6));
+    this.place(this.banner.mesh, at(0, 0.95, 2.6));
     this.place(this.status.mesh, at(0, -0.2, 1.35));
-    this.place(this.pile.mesh, at(66, HAND_Y, HAND_R));
+    this.place(this.pile.mesh, at(EDGE, HAND_Y, HAND_R));
 
     this.play = this.button(0.24, 'main', at(-12, -0.36, 0.62), () => this.selected && this.playCard(this.selected));
     this.discard = this.button(0.24, 'plain', at(12, -0.36, 0.62), () => this.selected && this.discardCard(this.selected));
     this.ready = this.button(0.3, 'main', at(0, -0.29, 0.95), () => this.act({ type: 'endTurn', player: ME }));
     this.ultimate = this.button(0.3, 'main', at(-30, -0.27, 0.92), () => this.act({ type: 'ultimate', player: ME }));
-    this.leave = this.button(0.17, 'plain', at(-66, HAND_Y, HAND_R), () => this.confirmLeave());
+    this.leave = this.button(0.17, 'plain', at(-EDGE, HAND_Y, HAND_R), () => this.confirmLeave());
     this.showTable(false);
   }
 
@@ -318,7 +344,7 @@ export class VrGame {
   }
 
   private showTable(on: boolean): void {
-    for (const p of [...this.boards, ...this.labels, this.banner, this.status, this.pile]) p.mesh.visible = on;
+    for (const p of [...this.labels, this.banner, this.status, this.pile]) p.mesh.visible = on;
     this.leave.mesh.visible = on;
     if (!on) for (const b of [this.play, this.discard, this.ready, this.ultimate]) b.mesh.visible = false;
   }
@@ -345,33 +371,76 @@ export class VrGame {
     }
   }
 
+  /** Before the player comes in: their last hero's castle and a rival's, still under the ground. */
+  async prepare(): Promise<void> {
+    this.rival = this.rivalOf(this.prefs.hero);
+    for (const seat of [0, 1]) this.setHeights(seat, 58, 28, true);
+    await this.raiseCastles([this.prefs.hero, this.rival]);
+    for (const spot of this.spots) spot.position.y = -SUNK;
+  }
+
+  private rival: HeroId = HEROES[0]!.id;
+  private rivalOf(hero: HeroId): HeroId {
+    const pool = HEROES.map((h) => h.id).filter((id) => id !== hero);
+    return pool[Math.floor(Math.random() * pool.length)]!;
+  }
+
+  /** The opening: the empty valley, the castles rising out of the ground, the logo, and then the menu. */
+  async open(): Promise<void> {
+    const { effects, pointers } = this.deps;
+    audio.music('menu');
+    const logo = new Panel(512, 512, 1.5);
+    this.place(logo.mesh, at(0, 1.3, 4));
+    logo.mesh.material.opacity = 0;
+    const image = await logoImage().catch(() => null);
+    if (image) logo.draw('logo', (g) => g.drawImage(image, 0, 0, 512, 512));
+    await effects.wait(700);
+    audio.play('buildBig');
+    for (const p of pointers.all) p.pulse(0.35, 900);
+    const dust = ['#d9b98a', '#b89a70'];
+    let puff = 0;
+    await effects.tween(2600, (k) => {
+      for (const spot of this.spots) spot.position.y = -SUNK * (1 - easeOut(k));
+      logo.mesh.material.opacity = Math.min(1, k * 2);
+      if (k * 9 > puff && k < 0.9) {
+        puff++;
+        this.spots.forEach((spot, i) => effects.rise(new THREE.Vector3(spot.position.x, 0, spot.position.z), dust[i]!, 0.8, 16, 1.9));
+      }
+    });
+    audio.play('hit', 0.4);
+    await effects.wait(500);
+    this.openMenu();
+    await effects.wait(1500);
+    await effects.tween(900, (k) => {
+      logo.mesh.material.opacity = 1 - k;
+    });
+    logo.dispose();
+  }
+
   openMenu(): void {
     this.endSession();
     this.showTable(false);
     audio.music('menu');
-    const rivalOf = (hero: HeroId): HeroId => {
-      const pool = HEROES.map((h) => h.id).filter((id) => id !== hero);
-      return pool[Math.floor(Math.random() * pool.length)]!;
-    };
-    let rival = rivalOf(this.prefs.hero);
+    if (this.rival === this.prefs.hero) this.rival = this.rivalOf(this.prefs.hero);
     const showCastles = (): void => {
-      void this.raiseCastles([this.prefs.hero, rival]);
+      void this.raiseCastles([this.prefs.hero, this.rival]);
       this.setHeights(0, 58, 28, true);
       this.setHeights(1, 58, 28, true);
     };
     showCastles();
 
     this.openOverlay();
-    this.overlaySign(t('chooseHero'), at(0, 0, 1.45), 0.85);
+    // The heroes lie where the hand will be, and the rest between the castles, so both stay in sight.
+    this.overlaySign(t('chooseHero'), at(0, 0.125, 1.2), 0.62, GOLD, 170);
     const cards = HEROES.map((hero, i) => {
-      const angle = (i - (HEROES.length - 1) / 2) * 13.2;
+      const angle = (i - (HEROES.length - 1) / 2) * 14.6;
       return {
         id: hero.id,
-        card: this.overlayPicture((picked) => heroCanvas(hero.id, picked), 0.265, at(angle, -0.27, 1.22), () => {
+        card: this.overlayPicture((picked) => heroCanvas(hero.id, picked), 0.205, at(angle, HAND_Y + 0.02, 0.87), () => {
           if (hero.id === this.prefs.hero) return;
           cards.find((c) => c.id === this.prefs.hero)?.card.setPicked(false);
           this.prefs.hero = hero.id;
-          if (rival === hero.id) rival = rivalOf(hero.id);
+          if (this.rival === hero.id) this.rival = this.rivalOf(hero.id);
           this.savePrefs();
           cards.find((c) => c.id === hero.id)?.card.setPicked(true);
           showCastles();
@@ -381,11 +450,11 @@ export class VrGame {
     cards.find((c) => c.id === this.prefs.hero)?.card.setPicked(true);
 
     const levels = (['easy', 'normal', 'hard'] as const).map((level, i) => {
-      const button = this.overlayButton(t(level), 'plain', at((i - 1) * 14.5, -0.53, 1.05), () => {
+      const button = this.overlayButton(t(level), 'plain', at((i - 1) * 11, -0.005, 1.15), () => {
         this.prefs.difficulty = level;
         this.savePrefs();
         paintLevels();
-      }, 0.27);
+      }, 0.212);
       return { level, button };
     });
     const paintLevels = (): void => {
@@ -393,9 +462,9 @@ export class VrGame {
     };
     paintLevels();
     const saved = hasSavedGame(SAVE_KEY);
-    this.overlayButton(t('startGame'), 'main', at(saved ? -12 : 0, -0.61, 0.92), () => this.start(this.prefs.hero, rival), 0.38);
-    if (saved) this.overlayButton(t('continueGame'), 'plain', at(12, -0.61, 0.92), () => this.resume(), 0.38);
-    this.overlayButton(vt('exitVr'), 'plain', at(37, -0.58, 0.95), () => this.deps.onExit(), 0.24);
+    this.overlayButton(t('startGame'), 'main', at(0, -0.11, 1.1), () => this.start(this.prefs.hero, this.rival), 0.4);
+    if (saved) this.overlayButton(t('continueGame'), 'plain', at(-7.2, -0.215, 1.06), () => this.resume(), 0.255);
+    this.overlayButton(vt('exitVr'), 'plain', at(saved ? 7.2 : 0, -0.215, 1.06), () => this.deps.onExit(), 0.255);
   }
 
   private start(hero: HeroId, rival: HeroId): void {
@@ -411,8 +480,7 @@ export class VrGame {
         ],
       }),
     );
-    signText(this.status, vt('help'), { size: 34 });
-    this.statusHeld = this.time + 9;
+    if (this.guide) this.hint(vt('goal', { n: this.view?.rules.keepWin ?? 100 }), 6);
   }
 
   private resume(): void {
@@ -506,78 +574,64 @@ export class VrGame {
 
   private drawLabel(seat: PlayerId): void {
     const { keep, wall } = this.heights[seat]!;
-    const hero = this.session?.seats[seat]?.hero ?? this.heroes[seat];
-    const label = this.labels[seat]!;
-    label.draw(`${keep}|${wall}|${hero}`, (g) => {
-      plate(g, 640, 210, hero ? heroCss(hero) : '#a07a38');
+    const who = this.session?.seats[seat];
+    const p = this.view?.players[seat];
+    if (!who || !p) return;
+    const notes: string[] = [];
+    if (p.shield > 0) notes.push(`${vt('shield')} ${p.shield}`);
+    if (p.burn > 0) notes.push(`${vt('burn')} ${p.burn}`);
+    for (const r of RESOURCES) if (p.frost[r] > 0) notes.push(`${vt('frost')} ${L(RESOURCE_NAMES[r])} ${p.frost[r]}`);
+    if (p.rust > 0) notes.push(`${vt('rust')} ${p.rust}`);
+    for (const e of p.enchantments) notes.push(`${L(getCard(e.cardId).name)} ${enchantmentLife(e)}`);
+    const active = this.view?.active === seat && this.view.phase !== 'finished';
+    const charge = Math.min(1, p.ultimateCharge / Math.max(1, p.ultimateThreshold));
+    const goal = this.view?.rules.keepWin ?? 100;
+    this.labels[seat]!.draw(JSON.stringify([keep, wall, who.nickname, who.hero, p.resources, p.workers, charge, notes, active]), (g) => {
+      plate(g, 800, 440, active ? '#ffe08a' : heroCss(who.hero));
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       const half = (x: number, name: string, value: string, color: string): void => {
         g.fillStyle = PAPER;
-        g.font = `700 38px ${BODY}`;
-        g.fillText(name, x, 46);
+        g.font = `700 40px ${BODY}`;
+        g.fillText(name, x, 40);
         g.fillStyle = color;
-        g.font = `700 96px ${TITLE}`;
-        g.fillText(value, x, 126);
+        g.font = `700 112px ${TITLE}`;
+        g.fillText(value, x, 118);
       };
-      half(180, L(TERMS.keep), String(keep), keep <= 15 ? '#ff7a62' : GOLD);
-      half(460, L(TERMS.wall), String(wall), '#cfd8e2');
-      // How far the Keep is from winning.
-      const goal = this.view?.rules.keepWin ?? 100;
-      g.fillStyle = 'rgba(255,255,255,0.16)';
-      g.fillRect(40, 182, 560, 9);
-      g.fillStyle = GOLD;
-      g.fillRect(40, 182, 560 * Math.min(1, keep / goal), 9);
-    });
-  }
-
-  private drawBoard(seat: PlayerId, p: PlayerPublicState): void {
-    const seatInfo = this.session?.seats[seat];
-    const lines: [string, string][] = [];
-    if (p.shield > 0) lines.push([`${t('shieldCharges', { n: p.shield })}`, '#a8d8ff']);
-    if (p.burn > 0) lines.push([t('burnTurns', { n: p.burn, dmg: this.view?.rules.burnDamage ?? 0 }), '#ff9a5a']);
-    for (const r of RESOURCES) if (p.frost[r] > 0) lines.push([t('logFrostApplied', { who: '', res: L(RESOURCE_NAMES[r]), n: p.frost[r] }).trim(), '#9fe4ff']);
-    if (p.rust > 0) lines.push([t('rustTurns', { n: p.rust }), '#d9a066']);
-    for (const e of p.enchantments) lines.push([`${L(getCard(e.cardId).name)} (${enchantmentLife(e)})`, '#d9b8ff']);
-    const key = JSON.stringify([seatInfo?.nickname, seatInfo?.hero, p.resources, p.workers, p.ultimateCharge, p.ultimateThreshold, p.hand.length, lines, this.view?.active === seat]);
-    this.boards[seat]!.draw(key, (g) => {
-      const mine = this.view?.active === seat;
-      plate(g, 640, 760, mine ? '#ffe08a' : '#6d5a38');
-      g.textBaseline = 'middle';
-      g.textAlign = 'left';
-      g.fillStyle = GOLD;
-      g.font = `700 46px ${TITLE}`;
-      g.fillText(seatInfo?.nickname ?? '', 36, 58, 568);
-      g.fillStyle = PAPER;
-      g.font = `500 34px ${BODY}`;
-      g.fillText(seatInfo ? L(getHero(seatInfo.hero).name) : '', 36, 104, 568);
-      RESOURCES.forEach((r, i) => {
-        const y = 186 + i * 100;
-        drawEmblem(g, r, 32, y - 42, 84);
-        g.fillStyle = RESOURCE_COLOR[r];
-        g.font = `700 70px ${TITLE}`;
-        g.fillText(String(p.resources[r]), 134, y + 3);
-        g.fillStyle = PAPER;
-        g.font = `700 33px ${BODY}`;
-        g.fillText(L(RESOURCE_NAMES[r]), 250, y - 18);
-        g.font = `500 30px ${BODY}`;
-        g.fillText(`${vt('perTurn', { n: p.workers[r] })} · ${L(WORKER_NAMES[r])}`, 250, y + 20, 360);
-      });
-      // Ultimate: its charge as a bar.
-      const y = 482;
-      const share = Math.min(1, p.ultimateCharge / Math.max(1, p.ultimateThreshold));
-      g.fillStyle = 'rgba(255,255,255,0.14)';
-      g.fillRect(36, y + 22, 568, 14);
-      g.fillStyle = share >= 1 ? '#ffe08a' : '#c98a3a';
-      g.fillRect(36, y + 22, 568 * share, 14);
-      g.fillStyle = PAPER;
-      g.font = `700 30px ${BODY}`;
-      g.fillText(`${t('ultimate')}: ${Math.min(p.ultimateCharge, p.ultimateThreshold)}/${p.ultimateThreshold}`, 36, y);
-      g.font = `700 29px ${BODY}`;
-      lines.slice(0, 5).forEach(([text, color], i) => {
+      half(215, L(TERMS.keep), String(keep), keep <= 15 ? '#ff7a62' : GOLD);
+      half(585, L(TERMS.wall), String(wall), '#cfd8e2');
+      const bar = (y: number, h: number, share: number, color: string): void => {
+        g.fillStyle = 'rgba(255,255,255,0.16)';
+        g.fillRect(40, y, 720, h);
         g.fillStyle = color;
-        g.fillText(text, 36, 560 + i * 38, 568);
+        g.fillRect(40, y, 720 * Math.min(1, share), h);
+      };
+      // How far the Keep is from winning.
+      bar(182, 11, keep / goal, GOLD);
+      g.textAlign = 'left';
+      RESOURCES.forEach((r, i) => {
+        const x = 40 + i * 248;
+        drawEmblem(g, r, x, 210, 78);
+        g.fillStyle = RESOURCE_COLOR[r];
+        g.font = `700 66px ${TITLE}`;
+        const n = String(p.resources[r]);
+        g.fillText(n, x + 84, 252);
+        const wide = g.measureText(n).width;
+        g.fillStyle = PAPER;
+        g.font = `700 36px ${BODY}`;
+        g.fillText(`+${p.workers[r]}`, x + 94 + wide, 260);
       });
+      g.font = `700 38px ${BODY}`;
+      g.fillStyle = charge >= 1 ? '#ffe08a' : '#d9b98a';
+      g.fillText(t('ultimate'), 40, 326);
+      const from = 56 + g.measureText(t('ultimate')).width;
+      g.fillStyle = 'rgba(255,255,255,0.16)';
+      g.fillRect(from, 320, 760 - from, 13);
+      g.fillStyle = charge >= 1 ? '#ffe08a' : '#c98a3a';
+      g.fillRect(from, 320, (760 - from) * charge, 13);
+      g.fillStyle = '#d9c8ff';
+      g.font = `700 48px ${BODY}`;
+      g.fillText(notes.join(' · ') || who.nickname, 40, 390, 720);
     });
   }
 
@@ -641,12 +695,42 @@ export class VrGame {
   }
 
   private statusHeld = 0;
+  /** A played card is being read in the middle, where the line of help would cross it. */
+  private staged = false;
+  /** First game in VR: the sign explains what to do until a card has been played by hand. */
+  private guide = ((): boolean => {
+    try {
+      return !localStorage.getItem(GUIDE_KEY);
+    } catch {
+      return true;
+    }
+  })();
+
+  private hint(text: string, seconds: number): void {
+    signText(this.status, text, { size: 46 });
+    this.statusHeld = this.time + seconds;
+  }
+
+  private statusText(view: PlayerView): string {
+    if (this.playing || view.phase === 'finished') return '';
+    if (view.active !== ME) return vt('thinking');
+    if (!this.myMove) return '';
+    if (!this.guide) return vt('yourMove');
+    return Math.floor(this.time / 5) % 2 ? vt('guideRead') : vt('guideGrab');
+  }
+
+  /** What letting go of the held card would do now. */
+  private aimOf(held: Held): 'play' | 'discard' | 'back' {
+    if (held.pointer.ray.intersectObject(this.pile.mesh).length > 0) return 'discard';
+    const end = this.reach(held.pointer, this.scratch);
+    return end.y > HAND_Y + 0.2 || end.length() > HAND_R + 0.35 ? 'play' : 'back';
+  }
 
   /** Everything that depends on whose move it is. */
   private refresh(): void {
     const view = this.view;
     if (!view || !this.session) return;
-    for (const seat of [0, 1]) this.drawBoard(seat, view.players[seat]!);
+    for (const seat of [0, 1]) this.drawLabel(seat);
     const legal = this.playing ? [] : legalActions(view);
     const main = !this.selected && !this.overlay;
     this.ready.mesh.visible = main && legal.some((a) => a.type === 'endTurn');
@@ -659,9 +743,7 @@ export class VrGame {
       this.play.set(t('play'), playBlocker(view, ME, this.selected!.id) ? 'plain' : 'main');
       this.discard.set(t('discard'));
     }
-    if (this.time >= this.statusHeld) {
-      signText(this.status, this.playing || view.phase === 'finished' ? '' : this.myMove ? vt('yourMove') : view.active !== ME ? vt('thinking') : '', { size: 42 });
-    }
+    if (this.time >= this.statusHeld && !this.held) signText(this.status, this.selected || this.overlay ? '' : this.statusText(view), { size: 46 });
     signText(this.pile, vt('discardHere'), { size: 50, color: this.held ? '#ffb09a' : '#9c93a8' });
     for (const card of this.hand) {
       void card.paint(effectiveCost(view, ME, card.id), !!playBlocker(view, ME, card.id), isBoostActive(view, ME, card.id));
@@ -693,7 +775,7 @@ export class VrGame {
     };
     this.deps.pointers.targets.add(card.target);
     this.deps.table.add(card.group);
-    card.group.position.copy(at(66, HAND_Y, HAND_R));
+    card.group.position.copy(at(EDGE, HAND_Y, HAND_R));
     return card;
   }
 
@@ -768,11 +850,11 @@ export class VrGame {
     const { card, since, from } = this.release()!;
     const end = this.reach(pointer, new THREE.Vector3());
     const moved = end.distanceTo(from);
-    const overPile = pointer.ray.intersectObject(this.pile.mesh).length > 0;
-    if (overPile) this.discardCard(card);
+    const aim = this.aimOf({ card, pointer, since, from });
+    if (aim === 'discard') this.discardCard(card);
     // A short press reads the card; dragged up or away from the hand, it is played.
     else if (this.time - since < 0.35 && moved < 0.35) this.select(card);
-    else if (end.y > HAND_Y + 0.2 || end.length() > HAND_R + 0.35) this.playCard(card);
+    else if (aim === 'play') this.playCard(card);
     else this.refresh();
   }
 
@@ -792,6 +874,14 @@ export class VrGame {
       this.say(text, 2.4, '#ff9a8a');
       this.refresh();
       return;
+    }
+    if (this.guide) {
+      this.guide = false;
+      try {
+        localStorage.setItem(GUIDE_KEY, '1');
+      } catch {
+        // It will be explained again next time.
+      }
     }
     this.act({ type: 'play', player: ME, uid: card.uid });
   }
@@ -830,6 +920,7 @@ export class VrGame {
       const scale = card.group.scale.x;
       const stage = at(0, 0.04, 1.25);
       audio.play('cardPlay');
+      this.staged = true;
       const face = (): void => this.faceEyes(card.group);
       await effects.tween(420, (k) => {
         card.group.position.lerpVectors(from, stage, easeOut(k));
@@ -849,6 +940,7 @@ export class VrGame {
         face();
       });
     } finally {
+      this.staged = false;
       card.dispose();
     }
   }
@@ -929,7 +1021,7 @@ export class VrGame {
         if (own) {
           this.hand = this.hand.filter((c) => c !== own);
           const from = own.group.position.clone();
-          const to = at(66, HAND_Y, HAND_R);
+          const to = at(EDGE, HAND_Y, HAND_R);
           await effects.tween(280, (k) => {
             own.group.position.lerpVectors(from, to, easeInOut(k));
             own.group.scale.setScalar(1 - k * 0.7);
@@ -1098,7 +1190,7 @@ export class VrGame {
     this.castles.forEach((castle, seat) => {
       castle?.update(dt, time);
       const label = this.labels[seat]!.mesh;
-      label.position.y = (castle && !castle.isFallen ? castle.keepTop : 1.4) + 0.5;
+      label.position.y = (castle && !castle.isFallen ? castle.keepTop : 1.4) + 0.8;
       label.lookAt(head);
       const p = this.view?.players[seat];
       if (!p || !castle) return;
@@ -1107,6 +1199,7 @@ export class VrGame {
       if (RESOURCES.some((r) => p.frost[r] > 0) && Math.random() < dt * 14) this.deps.effects.drift(spot, '#c4ecff', -0.6);
       if (p.shield > 0 && Math.random() < dt * 10) this.deps.effects.drift(spot, '#6fb4ff', 0.4);
     });
+    this.status.mesh.visible = !!this.view && !this.overlay && !this.selected && !this.staged;
     if (this.bannerUntil && time > this.bannerUntil) {
       this.bannerUntil = 0;
       signText(this.banner, '');
@@ -1114,6 +1207,20 @@ export class VrGame {
     if (this.statusHeld && time > this.statusHeld) {
       this.statusHeld = 0;
       this.refresh();
+    }
+    if (this.held) {
+      const aim = this.aimOf(this.held);
+      if (aim !== this.heldAim) {
+        if (this.heldAim) this.held.pointer.pulse(0.4, 25);
+        this.heldAim = aim;
+        const [text, color] = { play: [vt('letGoPlay'), GOLD], discard: [vt('letGoDiscard'), '#ffb09a'], back: [vt('holdOut'), PAPER] }[aim] as [string, string];
+        signText(this.status, text, { size: 46, color });
+      }
+    } else if (this.heldAim) {
+      this.heldAim = null;
+      this.refresh();
+    } else if (this.guide && this.view && !this.statusHeld && !this.selected && !this.overlay) {
+      signText(this.status, this.statusText(this.view), { size: 46 });
     }
 
     const follow = 1 - Math.exp(-dt * 14);
