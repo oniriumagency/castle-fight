@@ -1,3 +1,4 @@
+import { rememberCards } from './collectionStore';
 import { grantDivine, grantFromCampaign } from './divineStore';
 import { isFutureCampaign, markSeen, newCampaign, parseCampaign, settleBattle, type BattleOutcome, type CampaignDifficulty, type CampaignSave } from '@cardcraft-castles/campaign';
 
@@ -65,12 +66,14 @@ export function loadCampaign(): CampaignSave | null {
       }
       if (!current || progressOf(recovered) > progressOf(current)) {
         write(KEY, recovered);
+        rememberCards(recovered.unlocked);
         grantFromCampaign(recovered);
         return recovered;
       }
     }
   }
   if (current && stored !== JSON.stringify(current)) write(KEY, current); // Upgraded or tidied: store it in the current format.
+  if (current) rememberCards(current.unlocked);
   grantFromCampaign(current);
   return current;
 }
@@ -79,6 +82,7 @@ export function saveCampaign(save: CampaignSave): void {
   // Never write over a save from a newer version of the game (an old tab left open after an update).
   if (isFutureCampaign(read(KEY))) loadCampaign(); // Sets it aside first.
   write(KEY, save);
+  rememberCards(save.unlocked);
 }
 
 export function startCampaign(difficulty: CampaignDifficulty): CampaignSave {

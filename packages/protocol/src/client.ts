@@ -569,6 +569,8 @@ export interface JoinOptions {
   pid?: string;
   /** Divine cards the player won in the campaign: they join their deck. */
   divine?: string[];
+  /** The deck the player built; without one the whole room plays the common deck. */
+  deck?: string[];
   /** Ranked rooms: the ticket from `RankedConnection`'s `matched`. */
   ticket?: string;
 }
@@ -688,9 +690,9 @@ export class RoomConnection extends ManagedSocket<RoomEvents> {
   }
 
   /** After the game: ask for another one, optionally with another hero. */
-  rematch(hero?: HeroChoice): boolean {
+  rematch(hero?: HeroChoice, deck?: string[]): boolean {
     if (this.currentSeat === null) return false;
-    return this.send(hero === undefined ? { type: 'rematch' } : { type: 'rematch', hero });
+    return this.send({ type: 'rematch', ...(hero === undefined ? {} : { hero }), ...(deck ? { deck } : {}) });
   }
 
   emote(emote: Emote): boolean {

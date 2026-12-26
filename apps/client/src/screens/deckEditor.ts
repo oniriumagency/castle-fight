@@ -16,6 +16,8 @@ import { hideCardPreview, openCardZoom, showCardPreview } from '../ui/cardZoom';
  * with its collection today, and any other collection can use it later.
  */
 export interface DeckEditorOptions {
+  /** The deck's name; "Your deck" when left out. */
+  title?: string;
   /** Copies the player has of each card. */
   owned: ReadonlyMap<CardId, number>;
   /** The deck as it is now. */
@@ -371,11 +373,11 @@ export function openDeckEditor(opts: DeckEditorOptions): DeckEditor {
 
   const el = h(
     'div.deck-editor',
-    { role: 'dialog', 'aria-modal': 'true', 'aria-label': t('deckTitle') },
+    { role: 'dialog', 'aria-modal': 'true', 'aria-label': opts.title ?? t('deckTitle') },
     h(
       'header.deck-head',
       null,
-      h('h2', null, t('deckTitle')),
+      h('h2', null, opts.title ?? t('deckTitle')),
       counter,
       schools,
       curve,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RULES, HEROES } from '@cardcraft-castles/engine';
+import { CARDS, DEFAULT_RULES, HEROES, buildDeckList, completeDeck, type PlayerState } from '@cardcraft-castles/engine';
 import { CLOSE_CODES, DEFAULT_TIMINGS, MAX_SPECTATORS, PROTOCOL_VERSION } from '@cardcraft-castles/protocol';
 import { ROOM_LIMITS } from '../src/roomCore';
 import { makeRoom } from './helpers';
@@ -40,6 +40,48 @@ describe('seating', () => {
     expect(cards(ana).filter((id) => id === 'catapulta')).toHaveLength(3);
     expect(cards(bea)).not.toContain('la-gran-mecha');
     expect(bea!.deckList).toBeUndefined();
+  });
+
+  describe('built decks', () => {
+    const built = (skip: number) => completeDeck(new Map(CARDS.filter((c) => c.rarity !== 'divina').slice(skip).map((c) => [c.id, 5])), []);
+    const cards = (p: PlayerState): string[] => [...p.deck, ...p.hand.map((c) => c.cardId)].sort();
+    const sit = (room: ReturnType<typeof makeRoom>, name: string, deck?: string[]) => {
+      const socket = room.connect(name);
+      room.send(socket, { type: 'join', v: PROTOCOL_VERSION, nickname: name, hero: 'arquitecta', ...(deck ? { deck } : {}) });
+      return socket;
+    };
+
+    it('gives each player their own deck when everyone brings one, and tells nobody what the rival packed', () => {
+      const room = makeRoom();
+      const a = sit(room, 'Ana', built(0));
+      const b = sit(room, 'Bea', built(30));
+      const [ana, bea] = room.record.game!.players;
+      expect(cards(ana!)).toEqual(built(0).sort());
+      expect(cards(bea!)).toEqual(built(30).sort());
+      expect(a.last('room')!.room.seats.map((s) => s!.ownDeck)).toEqual([true, true]);
+      expect(a.last('state')!.view.players.map((p) => !!p.deckList)).toEqual([true, false]);
+      expect(b.last('state')!.view.players.map((p) => !!p.deckList)).toEqual([false, true]);
+    });
+
+    it('plays the common deck for all when someone brings none, or one that breaks the rules', () => {
+      for (const other of [undefined, built(0).slice(1), Array<string>(40).fill('catapulta')]) {
+        const room = makeRoom();
+        sit(room, 'Ana', built(0));
+        sit(room, 'Bea', other);
+        for (const p of room.record.game!.players) expect(cards(p)).toEqual(buildDeckList(room.record.game!.rules).sort());
+      }
+    });
+
+    it('changes deck in a rematch', () => {
+      const room = makeRoom();
+      const a = sit(room, 'Ana', built(0));
+      const b = sit(room, 'Bea', built(0));
+      room.send(a, { type: 'action', action: { type: 'concede' } });
+      room.send(a, { type: 'rematch', deck: built(30) });
+      room.send(b, { type: 'rematch' });
+      expect(cards(room.record.game!.players[0]!)).toEqual(built(30).sort());
+      expect(cards(room.record.game!.players[1]!)).toEqual(built(0).sort());
+    });
   });
 
   it('starts the game when the second player sits, with each view hiding the other hand', () => {

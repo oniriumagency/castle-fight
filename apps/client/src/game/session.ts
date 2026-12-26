@@ -1,4 +1,4 @@
-import type { GameEvent, HeroId, LocalizedText, PlayerId, PlayerView } from '@cardcraft-castles/engine';
+import type { CardId, GameEvent, HeroId, LocalizedText, PlayerId, PlayerView } from '@cardcraft-castles/engine';
 import type { PlayerAction } from '@cardcraft-castles/protocol';
 
 /**
@@ -14,6 +14,8 @@ export interface Seat {
   isAi?: boolean;
   /** Online: the player's public browser id, for the head-to-head record. */
   pid?: string | null;
+  /** Local games: the deck this player built; without one everybody plays the common deck. */
+  deck?: CardId[];
   /** Campaign captains: shown instead of the hero's name (e.g. "Captain · Azure Bastion"). */
   title?: LocalizedText;
   /** Campaign captains: their portrait (catalog art path); the hero's when it is not painted yet. */
@@ -72,9 +74,9 @@ export interface MatchSession {
   idle(): void;
   /**
    * Start a new game with the same seats (or ask the opponent online).
-   * `heroes` changes the hero of the seats this device plays.
+   * `heroes` and `decks` change those of the seats this device plays (a null deck: the common one).
    */
-  rematch(heroes?: Partial<Record<PlayerId, HeroId>>): void;
+  rematch(heroes?: Partial<Record<PlayerId, HeroId>>, decks?: Partial<Record<PlayerId, CardId[] | null>>): void;
   /**
    * Where the board keeps this game's statistics so they survive a page
    * reload (online games resume mid-match). Null when there is nothing to keep.
