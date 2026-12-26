@@ -1,4 +1,4 @@
-import { HEROES, getHero, type HeroId } from '@cardcraft-castles/engine';
+import { HEROES, getHero, type CardId, type HeroId } from '@cardcraft-castles/engine';
 import { h, html } from '../app/dom';
 import { L, t } from '../app/i18n';
 import type { Screen } from '../app/router';
@@ -6,8 +6,10 @@ import { settings } from '../app/settings';
 import { battlefield } from '../app/stage';
 import { audio } from '../fx/audio';
 import { DIFFICULTIES, DIFFICULTY_DESCRIPTIONS, DIFFICULTY_NAMES, type Difficulty } from '../game/ai';
+import { deckCards, lastChoice, rememberChoice, type DeckChoice } from '../game/deckStore';
 import { artUrl, iconSvg } from '../ui/assets';
 import { heroCard, heroParts, rulesHtml, setTableSize } from '../ui/card';
+import { deckPicker } from '../ui/deckPicker';
 import { heroCss } from '../ui/theme';
 import { flow } from './flow';
 import { requireNickname } from './lobby';
@@ -43,8 +45,8 @@ function remember(key: string, value: string): void {
 export interface RematchPick {
   /** The heroes of the last game, for the seats played on this device. */
   initial: HeroId[];
-  /** The chosen heroes, in the same order. */
-  onPick: (heroes: HeroId[]) => void;
+  /** The chosen heroes and decks (null: the common one), in the same order. */
+  onPick: (heroes: HeroId[], decks: (CardId[] | null)[]) => void;
   onBack: () => void;
 }
 
@@ -60,6 +62,20 @@ export function heroSelectScreen(mode: HeroSelectMode, roomId?: string, rematch?
   /** On a shared device: player 1 picks first, then player 2. */
   let step: 0 | 1 = 0;
   let firstPick: HeroId | null = null;
+  const place = mode === 'online' ? 'online' : 'solo';
+  /** The deck of the player choosing now; on a shared device, `firstDeck` is player 1's once they are done. */
+  let deck: DeckChoice = lastChoice(place);
+  let firstDeck: DeckChoice | null = null;
+
+  /** On a shared device, on to player 2. A built deck and the common one never meet, so player 1 settles which kind both play. */
+  const secondPlayer = (hero: HeroId = picked): void => {
+    firstPick = picked;
+    picked = hero;
+    firstDeck = deck;
+    step = 1;
+    if (deck !== 'common') deck = 'recommended';
+    build();
+  };
 
   const el = h('div.hero-screen');
 
@@ -107,36 +123,48 @@ export function heroSelectScreen(mode: HeroSelectMode, roomId?: string, rematch?
     if (nickInput && !requireNickname(nickInput)) return;
     audio.play('uiClick');
     remember(LAST_HERO, picked);
+    if (mode !== 'ranked' && step === 0) rememberChoice(place, deck);
     if (rematch) {
       if (mode === 'local' && step === 0) {
-        firstPick = picked;
-        step = 1;
-        picked = rematch.initial[1] ?? picked;
-        build();
+        secondPlayer(rematch.initial[1]);
         return;
       }
-      rematch.onPick(mode === 'local' ? [firstPick!, picked] : [picked]);
+      if (mode === 'local') rematch.onPick([firstPick!, picked], [deckCards(firstDeck!), deckCards(deck)]);
+      else rematch.onPick([picked], [deckCards(deck)]);
       return;
     }
     if (mode === 'ai') {
       remember(LAST_LEVEL, difficulty);
-      flow.startAi(picked, opponent, difficulty);
+      flow.startAi(picked, opponent, difficulty, deckCards(deck));
     } else if (mode === 'ffa') {
       remember(LAST_LEVEL, difficulty);
-      flow.startFfa(picked, difficulty);
+      flow.startFfa(picked, difficulty, deckCards(deck));
     } else if (mode === 'local') {
       if (step === 0) {
-        firstPick = picked;
-        step = 1;
-        build();
+        secondPlayer();
         return;
       }
-      flow.startLocal([firstPick!, picked]);
+      flow.startLocal([firstPick!, picked], [deckCards(firstDeck!), deckCards(deck)]);
     } else if (mode === 'ranked') {
       flow.rankedSearch(picked);
     } else if (roomId) {
       void import('./online').then((m) => m.joinOnline(roomId, picked));
     }
+  };
+
+  /** Which deck you bring. Ranked, and player 2 when player 1 took the common deck, have no choice. */
+  const deckRow = (): HTMLElement => {
+    const fixed = mode === 'ranked' ? t('deckRanked') : step === 1 && firstDeck === 'common' ? t('deckBothCommon') : null;
+    if (fixed) return h('div.option-row.deck-pick-row', null, h('span', null, t('deck')), h('p.deck-fixed', null, fixed));
+    return deckPicker({
+      value: deck,
+      common: mode !== 'online' && step === 0,
+      onPick: (choice) => {
+        deck = choice;
+        build();
+      },
+      ...(rematch || mode === 'online' ? {} : { onBuild: () => flow.decks() }),
+    });
   };
 
   const detail = (): HTMLElement => {
@@ -149,6 +177,7 @@ export function heroSelectScreen(mode: HeroSelectMode, roomId?: string, rematch?
       h('h2', null, L(hero.name)),
       h('div.hero-ability', null, h('h3', null, t('passive')), h('p', null, html(rulesHtml(parts.passive)))),
       h('div.hero-ability', null, h('h3', null, t('ultimate')), h('p', null, html(rulesHtml(parts.ultimate)))),
+      deckRow(),
       (mode === 'ai' || mode === 'ffa') && !rematch ? aiOptions() : null,
       h(
         'div.hero-actions',
@@ -265,6 +294,7 @@ export function heroSelectScreen(mode: HeroSelectMode, roomId?: string, rematch?
     if (mode === 'local' && step === 1) {
       step = 0;
       picked = firstPick ?? picked;
+      deck = firstDeck ?? deck;
       build();
       return;
     }

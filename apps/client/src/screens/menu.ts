@@ -136,6 +136,7 @@ export function menuScreen(): Screen {
           modeButton('sword', t('playAi'), t('playAiHint'), () => flow.heroSelect('ai')),
           modeButton('globe', t('playOnline'), t('playOnlineHint'), () => flow.lobby()),
           modeButton('users', t('playLocal'), t('playLocalHint'), () => flow.heroSelect('local')),
+          modeButton('cards', t('myDecks'), t('myDecksHint'), () => flow.decks()),
         ),
         h(
           'div.menu-secondary',
