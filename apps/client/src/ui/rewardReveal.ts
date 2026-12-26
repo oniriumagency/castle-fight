@@ -8,6 +8,7 @@ import { attachCardZoom } from './cardZoom';
 
 /**
  * Campaign rewards dealt face down: the player taps each card to claim it.
+ * Each one comes as a pile with every copy won, which fans out as it turns.
  * It glows, bursts with light and turns over. The rarer the card, the longer
  * it charges and the bigger the burst, always in its rarity's colour
  * (common warm white, rare blue, epic purple, legendary gold, Divine white and sky blue).
@@ -77,15 +78,24 @@ export interface RewardReveal {
   el: HTMLElement;
 }
 
+export interface Reward {
+  id: CardId;
+  /** Copies won: the pile shows them all. */
+  copies: number;
+}
+
 /** The face-down rewards. `onDone` runs once every card is turned over. */
-export function rewardReveal(ids: readonly CardId[], onDone: () => void): RewardReveal {
+export function rewardReveal(rewards: readonly Reward[], onDone: () => void): RewardReveal {
   const title = h('h3.reward-title', null, t('campaignClaimTitle'));
   const hint = h('small.campaign-zoom-hint.reward-hint', null, t('campaignClaimHint'));
-  let left = ids.length;
+  let left = rewards.length;
+  const total = rewards.reduce((sum, r) => sum + r.copies, 0);
 
-  const slots = ids.map((id, i) => {
+  const slots = rewards.map(({ id, copies }, i) => {
     const rarity = getCard(id).rarity;
     const face = cardFace(id, { calm: true });
+    // The copies under the top card: they turn with it and fan out behind.
+    const under = Array.from({ length: copies - 1 }, (_, k) => h('div.reward-copy', { 'aria-hidden': 'true', style: `--k:${k + 1}` }, cardBack()));
     const slot = h(
       'div.reward-slot',
       {
@@ -93,10 +103,12 @@ export function rewardReveal(ids: readonly CardId[], onDone: () => void): Reward
         role: 'button',
         tabindex: 0,
         'aria-label': t('campaignClaimCard'),
-        style: `--rc:${COLOR[rarity]};--rl:${LIGHT[rarity]};--i:${i}`,
+        style: `--rc:${COLOR[rarity]};--rl:${LIGHT[rarity]};--i:${i};--n:${copies - 1}`,
       },
       h('div.reward-aura', { 'aria-hidden': 'true' }),
+      under.reverse(),
       h('div.reward-flip', null, h('div.reward-side.back-side', null, cardBack()), h('div.reward-side.face-side', null, face)),
+      copies > 1 ? h('span.reward-copies', null, `×${copies}`) : null,
       h('span.reward-rarity', null, L(RARITY_NAMES[rarity])),
     );
     let state: 'hidden' | 'charging' | 'shown' = 'hidden';
@@ -115,8 +127,9 @@ export function rewardReveal(ids: readonly CardId[], onDone: () => void): Reward
         state = 'shown';
         slot.classList.remove('charging');
         slot.classList.add('revealed');
+        for (const copy of under) copy.replaceChildren(cardFace(id, { calm: true }));
         REVEAL_SOUND[rarity]();
-        audio.play('cardDraw', 0.5, { delay: 40 });
+        for (let k = 0; k < copies; k++) audio.play('cardDraw', 0.5 - k * 0.08, { delay: 40 + k * 90 });
         if (!calm()) {
           burst(slot, rarity);
           if ((rarity === 'legendaria' || rarity === 'divina') && settings.get().screenShake) {
@@ -131,7 +144,7 @@ export function rewardReveal(ids: readonly CardId[], onDone: () => void): Reward
         if (left === 0) {
           setTimeout(
             () => {
-              title.textContent = t('campaignNewCards');
+              title.textContent = t('campaignNewCards', { n: total });
               hint.textContent = t('campaignZoomHint');
               slot.closest('.campaign-summary')?.classList.add('claimed');
               onDone();

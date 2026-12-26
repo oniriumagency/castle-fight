@@ -2,7 +2,10 @@ import { CARDS, DECK_RULES, DEFAULT_RULES, cardPower, completeDeck, deckProblems
 import type { BattleEventId, CardId, HeroId, Rules, SeatOptions } from '@cardcraft-castles/engine';
 import {
   DIVINE_CARDS,
+  EARLY_CARDS,
+  EARLY_PER_VICTORY,
   FINAL_RIVALS,
+  FIRST_CARDS,
   RIVAL_KINGDOMS,
   STARTING_CARDS,
   STARTING_HERO,
@@ -29,6 +32,8 @@ export const CAMPAIGN_DIFFICULTIES: readonly CampaignDifficulty[] = ['historia',
 export interface CampaignSave {
   v: typeof CAMPAIGN_VERSION;
   difficulty: CampaignDifficulty;
+  /** Began with `FIRST_CARDS`. Absent in campaigns from before that, which began with every basic card and go on as they were. */
+  fewCards?: true;
   /** Territories the player holds, in the order they were taken (Valdepiedra first). */
   conquered: string[];
   /** Cards unlocked: each one comes with the usual copies for its rarity. */
@@ -97,15 +102,16 @@ export const RENAMED: { territories: Record<string, string>; cards: Record<strin
 /** A defeat never leaves the player with fewer cards than a deck needs. */
 export const MIN_DECK = DECK_RULES.minCards;
 
-/** Size of the deck the game builds for a player who has not built their own: three copies of each starting card. */
+/** Most cards in the deck the game builds for a player who has not built their own. */
 export const DEFAULT_DECK_SIZE = 54;
 
 export function newCampaign(difficulty: CampaignDifficulty = 'normal', now = Date.now()): CampaignSave {
   return {
     v: CAMPAIGN_VERSION,
     difficulty,
+    fewCards: true,
     conquered: ['valdepiedra'],
-    unlocked: STARTING_CARDS.slice(),
+    unlocked: FIRST_CARDS.slice(),
     held: {},
     allies: [STARTING_HERO],
     hero: STARTING_HERO,
@@ -197,6 +203,7 @@ export function parseCampaign(raw: unknown): CampaignSave | null {
     v: CAMPAIGN_VERSION,
     // A difficulty this version does not know plays as normal rather than losing the campaign.
     difficulty: CAMPAIGN_DIFFICULTIES.includes(s.difficulty as CampaignDifficulty) ? (s.difficulty as CampaignDifficulty) : 'normal',
+    ...(s.fewCards === true ? { fewCards: true as const } : {}),
     conquered: conquered.ok,
     unlocked: unlocked.ok,
     held,
@@ -305,9 +312,25 @@ function expand(counts: Map<CardId, number>): CardId[] {
   return deck;
 }
 
-/** The deck the game builds from the collection: its strongest cards, three copies at most of each. */
+/** How many cards the player has, copies included. */
+export function cardsOwned(save: CampaignSave): number {
+  return [...collection(save).values()].reduce((a, b) => a + b, 0);
+}
+
+/** The cards this campaign began with. */
+export function startingCards(save: CampaignSave): readonly CardId[] {
+  return save.fewCards ? FIRST_CARDS : STARTING_CARDS;
+}
+
+/**
+ * The deck the game builds from the collection: its strongest cards, three
+ * copies at most of each while there are enough. It leaves about a quarter of
+ * a small collection out, so there is always something to choose; below the
+ * minimum it is every card the player has.
+ */
 export function defaultDeck(save: CampaignSave): CardId[] {
-  return completeDeck(collection(save), [], { size: DEFAULT_DECK_SIZE });
+  const size = Math.max(MIN_DECK, Math.min(DEFAULT_DECK_SIZE, Math.ceil(cardsOwned(save) * 0.75)));
+  return completeDeck(collection(save), [], { size });
 }
 
 /** The deck the player takes into battle: the one they built, made to fit what they still have, or the default one. */
@@ -331,9 +354,16 @@ export function setDeck(save: CampaignSave, deck: readonly CardId[]): CampaignSa
   return { ...save, deck: expand(new Map([...new Set(deck)].map((id) => [id, deck.filter((c) => c === id).length]))) };
 }
 
-/** Whether the player can build their deck yet: once they have won their first reward cards. */
+/** Whether the player can build their deck yet: once they have won cards and own enough for a legal deck. */
 export function deckBuilderOpen(save: CampaignSave): boolean {
-  return save.unlocked.some((id) => !STARTING_CARDS.includes(id));
+  const start = startingCards(save);
+  return save.unlocked.some((id) => !start.includes(id)) && cardsOwned(save) >= MIN_DECK;
+}
+
+/** The cards winning `territoryId` now would unlock: the next early cards, then the territory's own. */
+export function rewardsFor(save: CampaignSave, territoryId: string): CardId[] {
+  const missing = (id: CardId): boolean => !save.unlocked.includes(id);
+  return [...EARLY_CARDS.filter(missing).slice(0, EARLY_PER_VICTORY), ...getTerritory(territoryId).rewards.filter(missing)];
 }
 
 /** Rewards of a kingdom's territories up to `territory` (A and B: theirs; C and D: also A and B's; the castle: all). */
@@ -355,6 +385,23 @@ export const FINAL_DECK_SIZE = 60;
 
 /** How much of a defender's deck is its own kingdom's cards, at most. */
 export const RIVAL_OWN_SHARE = 1 / 3;
+
+/** Victories during which a campaign that began with few cards meets softer captains (the first kingdom's four). */
+export const SOFT_BATTLES = 4;
+
+/** The kingdom's share of a captain's deck in the soft start after the first battle, tuned with `pnpm sim`. */
+const SOFT_OWN_SHARE = 1 / 12;
+
+/** Whether the next battle is one of those. */
+function softStart(save: CampaignSave): boolean {
+  return !!save.fewCards && save.conquered.length - 1 < SOFT_BATTLES;
+}
+
+/** The share for the next battle: none in the first one (the captain plays the player's own cards) and a small one in the rest of the soft start. */
+function rivalOwnShare(save: CampaignSave): number {
+  if (!softStart(save)) return RIVAL_OWN_SHARE;
+  return save.conquered.length === 1 ? 0 : SOFT_OWN_SHARE;
+}
 
 /** Of the cards a defender drops from the player's deck to fit its own, the share that is the weakest ones. Tuned with `pnpm sim`. */
 export const RIVAL_CULL = 0.5;
@@ -381,7 +428,8 @@ function dealEvenly(cards: readonly CardId[], limit: (id: CardId) => number, tot
  * this point (commons and rares may go one copy over the usual, so the
  * kingdom's style shows from the first battle); the rest is the player's own
  * deck, thinned evenly to make room. The rival is never behind and never
- * ahead. In the final battle the two heroes pick the best of every card.
+ * ahead. A campaign that began with few cards meets less of the kingdom at first
+ * (`rivalOwnShare`). In the final battle the two heroes pick the best of every card.
  */
 export function rivalDeck(save: CampaignSave, territoryId: string): CardId[] {
   const territory = getTerritory(territoryId);
@@ -395,7 +443,7 @@ export function rivalDeck(save: CampaignSave, territoryId: string): CardId[] {
     const rarity = getCard(id).rarity;
     return copiesOf(id) + (rarity === 'comun' || rarity === 'rara' ? 1 : 0);
   };
-  const own = dealEvenly(kingdom, most, Math.floor(mine.length * RIVAL_OWN_SHARE));
+  const own = dealEvenly(kingdom, most, Math.floor(mine.length * rivalOwnShare(save)));
   const ownTotal = [...own.values()].reduce((a, b) => a + b, 0);
   // The player's deck without the kingdom's cards (they are counted above) makes room for them: part of
   // what goes is its weakest cards, as a player would do, and the rest goes one copy per card at a time.
@@ -406,7 +454,16 @@ export function rivalDeck(save: CampaignSave, territoryId: string): CardId[] {
   for (const id of rest.slice(weakest)) counts.set(id, (counts.get(id) ?? 0) + 1);
   const order = CARDS.map((c) => c.id).filter((id) => counts.has(id));
   const kept = dealEvenly(order, (id) => counts.get(id)!, room);
-  return expand(new Map([...kept, ...own]));
+  const all = new Map([...kept, ...own]);
+  // A small deck can run out of other cards: the player's own copies of the kingdom's cards fill it up.
+  let short = mine.length - [...all.values()].reduce((a, b) => a + b, 0);
+  for (const id of new Set(mine.filter((c) => own.has(c)))) {
+    const add = Math.min(short, mine.filter((c) => c === id).length - own.get(id)!);
+    if (add <= 0) continue;
+    all.set(id, all.get(id)! + add);
+    short -= add;
+  }
+  return expand(all);
 }
 
 // ---------------------------------------------------------------------------
@@ -426,7 +483,7 @@ export function rivalTier(save: CampaignSave, territoryId: string): number {
   // A castle is a step up, except the first: its hero has an ultimate the player does not have yet.
   const castle = territory.kind === 'castle' ? (stage === 0 ? -0.15 : 0.15) : 0;
   // The final battle is two against one, which is hard enough on its own.
-  let tier = territory.kind === 'final' ? 0.9 : 0.15 + 0.3 * stage + castle;
+  let tier = territory.kind === 'final' ? 0.9 : (softStart(save) ? 0 : 0.15) + 0.3 * stage + castle;
   tier += DIFFICULTY_OFFSET[save.difficulty];
   return Math.min(2, Math.max(0, Math.round(tier * 100) / 100));
 }
@@ -531,7 +588,7 @@ export function settleBattle(
     const wasAwake = ultimateAwake(save);
     next.wins = save.wins + 1;
     next.conquered = [...save.conquered, territory.id];
-    const rewards = territory.rewards.filter((c) => !save.unlocked.includes(c));
+    const rewards = rewardsFor(save, territory.id);
     next.unlocked = [...save.unlocked, ...rewards];
     outcome.rewards = rewards;
     outcome.recovered = next.held[territory.id] ?? [];

@@ -39,6 +39,27 @@ const cost = (from: number, to: number): LocalizedText => ({ es: `Coste ${from} 
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    id: '2026-12-26-campana',
+    date: { es: '26 de diciembre de 2026', en: 'December 26, 2026' },
+    title: { es: 'De tres cartas a un gran mazo', en: 'From three cards to a great deck' },
+    lead: {
+      es: 'Las campañas nuevas empiezan con muy poco y cada victoria se nota mucho más.',
+      en: 'New campaigns start with very little, and every victory counts for much more.',
+    },
+    sections: [
+      {
+        icon: 'scroll',
+        title: { es: 'Un mazo que crece contigo', en: 'A deck that grows with you' },
+        points: [
+          { icon: 'book', text: { es: 'Empiezas con <b>tres cartas distintas</b>, una de cada escuela, y un mazo de 12.', en: 'You start with <b>three different cards</b>, one from each school, and a deck of 12.' } },
+          { icon: 'combo', text: { es: 'Tus primeras ocho victorias dan <b>más cartas nuevas</b>, además del premio de cada territorio.', en: 'Your first eight victories give <b>more new cards</b>, on top of each territory’s own reward.' } },
+          { icon: 'sword', text: { es: 'Al reclamar el premio ves <b>todas las copias</b> que ganas de cada carta.', en: 'When you claim your reward you see <b>every copy</b> you win of each card.' } },
+          { icon: 'hero', text: { es: 'Tu campaña empezada <b>sigue igual</b>, con todas sus cartas.', en: 'A campaign you already started <b>stays as it is</b>, with all its cards.' } },
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-01',
     date: { es: '1 de diciembre de 2026', en: 'December 1, 2026' },
     title: { es: 'Tu mazo, a tu manera', en: 'Your deck, your way' },
