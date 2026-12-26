@@ -410,9 +410,10 @@ export class VrGame {
     audio.play('hit', 0.4);
     await effects.wait(500);
     this.openMenu();
-    await effects.wait(1500);
-    await effects.tween(900, (k) => {
-      logo.mesh.material.opacity = 1 - k;
+    await effects.tween(2400, (k) => {
+      logo.mesh.material.opacity = Math.min(1, (1 - k) * 2.6);
+      // A player in a hurry is already in the game: its messages go in the same place.
+      logo.mesh.visible = !this.session;
     });
     logo.dispose();
   }
