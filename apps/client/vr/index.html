@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0d1020" />
+    <meta name="description" content="Cardcraft: Castles en realidad virtual, para Meta Quest." />
+    <title>Cardcraft: Castles VR</title>
+    <link rel="icon" href="/icons/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+  </head>
+  <body>
+    <div id="vr-stage"></div>
+    <main id="vr-page">
+      <h1>Cardcraft: Castles</h1>
+      <p id="vr-lead"></p>
+      <button id="vr-enter" class="main" type="button" hidden></button>
+      <button id="vr-preview" type="button"></button>
+      <p id="vr-note" role="status" hidden></p>
+      <p id="vr-help"></p>
+      <a id="vr-flat"></a>
+    </main>
+    <script type="module" src="/src/vr/main.ts"></script>
+  </body>
+</html>

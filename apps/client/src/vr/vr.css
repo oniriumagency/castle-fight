@@ -1,0 +1,76 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0d1020;
+  color: #ece6d6;
+  font-family: 'EB Garamond', Georgia, serif;
+}
+#vr-stage,
+#vr-stage canvas {
+  position: fixed;
+  inset: 0;
+  display: block;
+  touch-action: none;
+}
+[hidden] {
+  display: none !important;
+}
+#vr-page {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  text-align: center;
+  background: linear-gradient(rgb(13 16 32 / 72%), rgb(13 16 32 / 88%));
+}
+#vr-page h1 {
+  margin: 0;
+  font: 800 clamp(2rem, 6vw, 3.6rem) / 1.1 'Cinzel', Georgia, serif;
+  color: #f0c860;
+}
+#vr-page p {
+  margin: 0;
+  max-width: 44rem;
+  font-size: 1.35rem;
+  line-height: 1.4;
+}
+#vr-page #vr-help {
+  font-size: 1.1rem;
+  opacity: 0.8;
+}
+#vr-note {
+  color: #ffc9a0;
+}
+#vr-page button {
+  min-width: 18rem;
+  padding: 0.7em 1.4em;
+  border: 2px solid #a07a38;
+  border-radius: 14px;
+  background: #20243c;
+  color: #ece6d6;
+  font: 700 1.3rem 'Cinzel', Georgia, serif;
+  cursor: pointer;
+}
+#vr-page button.main {
+  border-color: #fff0b8;
+  background: linear-gradient(#ffd976, #c98f2c);
+  color: #2a1a06;
+}
+#vr-page #vr-enter {
+  font-size: 2rem;
+}
+#vr-page button:focus-visible,
+#vr-page a:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+#vr-page a {
+  color: #e3b656;
+  font-size: 1.15rem;
+}

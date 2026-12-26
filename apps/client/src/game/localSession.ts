@@ -26,6 +26,8 @@ export interface LocalOptions {
   difficulty?: Difficulty;
   /** A campaign battle: how it is set up and which pending battle it settles. */
   campaign?: CampaignBattle;
+  /** Where the unfinished game is kept. The VR version has its own, so neither one replaces the other's game. */
+  saveKey?: string;
 }
 
 export interface CampaignBattle {
@@ -49,9 +51,9 @@ interface SavedGame {
 const SAVE_KEY = 'cardcraft-castles:local-game';
 const STATS_KEY = 'cardcraft-castles:local-stats';
 
-function readSave(): SavedGame | null {
+function readSave(key: string): SavedGame | null {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     const save = JSON.parse(raw) as SavedGame;
     if (save?.v !== 1 || (save.kind !== 'ai' && save.kind !== 'local') || !save.state || save.state.phase === 'finished') return null;
@@ -59,19 +61,19 @@ function readSave(): SavedGame | null {
     getPlayerView(save.state, 0);
     return save;
   } catch {
-    clearSavedGame();
+    clearSavedGame(key);
     return null;
   }
 }
 
 /** Whether there is an unfinished game on this device to continue. */
-export function hasSavedGame(): boolean {
-  return readSave() !== null;
+export function hasSavedGame(key = SAVE_KEY): boolean {
+  return readSave(key) !== null;
 }
 
-export function clearSavedGame(): void {
+export function clearSavedGame(key = SAVE_KEY): void {
   try {
-    localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem(key);
   } catch {
     // Storage blocked: nothing was saved either.
   }
@@ -100,6 +102,7 @@ export class LocalSession extends BaseSession implements MatchSession {
   private clockTimer: ReturnType<typeof setTimeout> | null = null;
   private aiTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
+  private readonly saveKey: string;
 
   constructor(options: LocalOptions, saved?: SavedGame) {
     super();
@@ -107,6 +110,7 @@ export class LocalSession extends BaseSession implements MatchSession {
     this.seats = options.seats;
     this.difficulty = options.difficulty ?? 'normal';
     this.campaign = options.campaign ?? null;
+    this.saveKey = options.saveKey ?? SAVE_KEY;
     if (saved) {
       this.state = saved.state;
       this.viewer = saved.viewer;
@@ -115,10 +119,10 @@ export class LocalSession extends BaseSession implements MatchSession {
   }
 
   /** The unfinished game saved on this device, ready to play on from where it was left. */
-  static resume(): LocalSession | null {
-    const save = readSave();
+  static resume(saveKey = SAVE_KEY): LocalSession | null {
+    const save = readSave(saveKey);
     if (!save) return null;
-    return new LocalSession({ kind: save.kind, seats: save.seats, difficulty: save.difficulty, ...(save.campaign ? { campaign: save.campaign } : {}) }, save);
+    return new LocalSession({ kind: save.kind, seats: save.seats, difficulty: save.difficulty, saveKey, ...(save.campaign ? { campaign: save.campaign } : {}) }, save);
   }
 
   statsKey(): string {
@@ -127,7 +131,7 @@ export class LocalSession extends BaseSession implements MatchSession {
 
   private save(): void {
     if (this.state.phase === 'finished') {
-      clearSavedGame();
+      clearSavedGame(this.saveKey);
       return;
     }
     const save: SavedGame = {
@@ -141,7 +145,7 @@ export class LocalSession extends BaseSession implements MatchSession {
       savedAt: Date.now(),
     };
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+      localStorage.setItem(this.saveKey, JSON.stringify(save));
     } catch {
       // Storage full or blocked: the game still plays, it just won't survive a reload.
     }
