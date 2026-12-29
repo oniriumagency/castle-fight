@@ -720,8 +720,9 @@
 .campaign-reward-cards {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 12px 8px;
   margin-top: 6px;
+  padding-bottom: 8px;
 }
 
 .campaign-reward-cards .card {
@@ -1286,4 +1287,64 @@
   color: #bff4ff;
   font-weight: 700;
   text-shadow: 0 0 12px rgb(140 225 255 / 55%);
+}
+
+/* Every copy won: the pile under a reward fans out once it is turned over, with how many there are. */
+.reward-copy {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+  transform: translate(calc(var(--k) * 2.5px), calc(var(--k) * 2.5px));
+  transition: transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) calc(0.15s + var(--k) * 0.07s);
+}
+
+.reward-copy .card {
+  filter: brightness(calc(1 - var(--k) * 0.12));
+}
+
+.reward-slot.revealed .reward-copy {
+  transform: translateX(calc(var(--k) * 6px)) rotate(calc(var(--k) * 3.2deg));
+}
+
+.reward-cards .reward-slot {
+  margin-right: calc(var(--n, 0) * 7px);
+}
+
+.reward-copies {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 2;
+  padding: 0 7px;
+  border: 1px solid var(--gold-d);
+  border-radius: 999px;
+  background: rgb(16 11 7 / 92%);
+  color: var(--gold-l);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 20px;
+  pointer-events: none;
+}
+
+.reward-cards {
+  padding-top: 12px;
+}
+
+.reward-pick {
+  position: relative;
+  isolation: isolate;
+}
+
+.reward-pick .reward-copies {
+  top: auto;
+  right: auto;
+  bottom: -7px;
+  left: 50%;
+  translate: -50% 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+:root.reduced-motion .reward-copy {
+  transition: none;
 }

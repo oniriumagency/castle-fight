@@ -6,7 +6,14 @@ import {
   DIVINE_CARDS,
   FINAL_RIVALS,
   RIVAL_KINGDOMS,
+  EARLY_CARDS,
+  EARLY_PER_VICTORY,
+  FIRST_CARDS,
+  SOFT_BATTLES,
   STARTING_CARDS,
+  cardsOwned,
+  rewardsFor,
+  startingCards,
   TERRITORIES,
   attackable,
   battleSetup,
@@ -31,11 +38,18 @@ import {
   ultimateAwake,
   revealedBy,
   visibleTerritories,
+  type CampaignDifficulty,
   type CampaignSave,
 } from '../src/index';
 
 /** How many cards the player has, copies included. */
 const owned = (save: CampaignSave): number => [...collection(save).values()].reduce((a, b) => a + b, 0);
+
+/** A campaign as they began before `FIRST_CARDS`: every basic card from the start. They must play on unchanged. */
+function oldCampaign(difficulty?: CampaignDifficulty): CampaignSave {
+  const { fewCards: _few, ...save } = newCampaign(difficulty);
+  return { ...save, unlocked: STARTING_CARDS.slice() };
+}
 
 /** Win `territory` straight away. */
 function win(save: CampaignSave, territory: string, hero = save.hero): CampaignSave {
@@ -71,8 +85,8 @@ describe('map', () => {
 });
 
 describe('progress', () => {
-  it('starts with the Architect, 18 cards, no ultimate, and two borders to attack', () => {
-    const save = newCampaign();
+  it('a campaign from before keeps its 18 starting cards, no ultimate, and two borders to attack', () => {
+    const save = oldCampaign();
     expect(save.allies).toEqual(['arquitecta']);
     expect(owned(save)).toBe(72);
     // The deck the game builds: three copies of each of the 18 cards.
@@ -122,7 +136,7 @@ describe('progress', () => {
   });
 
   it('a defeat leaves a copy with the territory until it is conquered', () => {
-    let save = startBattle(newCampaign(), 'bastion-a', 'arquitecta', 'l1');
+    let save = startBattle(oldCampaign(), 'bastion-a', 'arquitecta', 'l1');
     const lost = settleBattle(save, 'l1', false, () => 0)!;
     expect(lost.outcome.lost).toBe(CARDS.find((c) => STARTING_CARDS.includes(c.id))!.id);
     expect(owned(lost.save)).toBe(71);
@@ -133,7 +147,7 @@ describe('progress', () => {
   });
 
   it('never takes the deck below the minimum', () => {
-    let save = newCampaign();
+    let save = oldCampaign();
     for (let i = 0; i < 40; i++) {
       save = startBattle(save, 'bastion-a', 'arquitecta', `l${i}`);
       save = settleBattle(save, `l${i}`, false)!.save;
@@ -212,16 +226,87 @@ describe('progress', () => {
   });
 });
 
+describe('a new campaign', () => {
+  const KINGDOM = (k: string): string[] => ['a', 'c', 'b', 'd', 'castillo'].map((x) => `${k}-${x}`);
+
+  it('starts with one card per school and a deck of all their copies', () => {
+    const save = newCampaign();
+    expect(save.unlocked).toEqual(FIRST_CARDS);
+    expect(new Set(FIRST_CARDS.map((id) => CARDS.find((c) => c.id === id)!.school)).size).toBe(3);
+    expect(playerDeck(save)).toHaveLength(12);
+    expect(deckBuilderOpen(save)).toBe(false);
+    expect([...FIRST_CARDS, ...EARLY_CARDS].sort()).toEqual([...STARTING_CARDS].sort());
+  });
+
+  it('the first victories add the other basic cards to the territory’s reward, whatever the path', () => {
+    for (const path of [
+      [...KINGDOM('bastion'), ...KINGDOM('ceniza')],
+      ['alambiques-a', 'bastion-a', 'alambiques-c', 'bastion-c', 'alambiques-b', 'bastion-b', 'alambiques-d', 'bastion-d', 'escarcha-a'],
+    ]) {
+      let save = newCampaign();
+      path.forEach((id, i) => {
+        const promised = rewardsFor(save, id);
+        const settled = settleBattle(startBattle(save, id, 'arquitecta', id), id, true)!;
+        expect(settled.outcome.rewards).toEqual(promised);
+        const early = promised.filter((c) => EARLY_CARDS.includes(c));
+        expect(early).toEqual(EARLY_CARDS.slice(i * EARLY_PER_VICTORY, (i + 1) * EARLY_PER_VICTORY));
+        save = settled.save;
+        // From the second victory on: a legal deck, the builder open and cards left out to choose from.
+        expect(deckBuilderOpen(save)).toBe(i >= 1);
+        if (i >= 1) {
+          expect(isLegalDeck(playerDeck(save))).toBe(true);
+          expect(playerDeck(save).length).toBeLessThan(cardsOwned(save));
+        } else expect(playerDeck(save)).toHaveLength(cardsOwned(save));
+      });
+      expect(STARTING_CARDS.every((id) => save.unlocked.includes(id))).toBe(true);
+    }
+  });
+
+  it('a defeat takes nothing until there are more cards than a deck needs', () => {
+    let save = newCampaign();
+    const lose = (id: string) => settleBattle(startBattle(save, id, 'arquitecta', 'l'), 'l', false, () => 0)!;
+    expect(lose('bastion-a').outcome.lost).toBeNull();
+    save = win(save, 'bastion-a');
+    expect(lose('bastion-c').outcome.lost).toBeNull();
+    save = win(save, 'bastion-c');
+    expect(lose('bastion-b').outcome.lost).not.toBeNull();
+  });
+
+  it('meets softer captains in its first battles only, with decks of its own size', () => {
+    let save = newCampaign();
+    KINGDOM('bastion').forEach((id, i) => {
+      const kingdom = TERRITORIES.filter((t) => t.kingdom === 'bastion').flatMap((t) => t.rewards);
+      const mine = playerDeck(save);
+      const deck = rivalDeck(save, id);
+      expect(deck).toHaveLength(mine.length);
+      const own = deck.filter((c) => kingdom.includes(c)).length;
+      if (i === 0) expect(deck).toEqual(mine);
+      else expect(own).toBeGreaterThan(0);
+      if (i < SOFT_BATTLES) expect(rivalTier(save, id)).toBe(0);
+      save = win(save, id);
+    });
+    expect(rivalTier(save, 'alambiques-a')).toBe(rivalTier(KINGDOM('bastion').reduce((acc, id) => win(acc, id), oldCampaign()), 'alambiques-a'));
+  });
+
+  it('knows which cards each campaign began with, also after saving', () => {
+    const read = (save: CampaignSave): CampaignSave => parseCampaign(JSON.parse(JSON.stringify(save)))!;
+    expect(startingCards(read(newCampaign()))).toEqual(FIRST_CARDS);
+    expect(startingCards(read(oldCampaign()))).toEqual(STARTING_CARDS);
+    // A campaign from before gets the territory's reward and nothing else.
+    expect(rewardsFor(read(oldCampaign()), 'bastion-a')).toEqual(TERRITORIES.find((t) => t.id === 'bastion-a')!.rewards);
+  });
+});
+
 describe('the player’s deck', () => {
   it('can be built once the first reward cards are won', () => {
-    const save = newCampaign();
+    const save = oldCampaign();
     expect(deckBuilderOpen(save)).toBe(false);
     expect(deckBuilderOpen(win(save, 'bastion-a'))).toBe(true);
   });
 
   it('keeps the deck the player built and takes it into battle', () => {
-    const save = win(newCampaign(), 'bastion-a');
-    const built = [...defaultDeck(newCampaign()).slice(0, 38), 'puntales', 'puntales', 'reparaciones-de-urgencia'] as const;
+    const save = win(oldCampaign(), 'bastion-a');
+    const built = [...defaultDeck(oldCampaign()).slice(0, 38), 'puntales', 'puntales', 'reparaciones-de-urgencia'] as const;
     const next = setDeck(save, built);
     expect(playerDeck(next).slice().sort()).toEqual([...built].sort());
     expect(battleSetup(next, 'bastion-c', 'arquitecta').seats[0]!.deck).toEqual(playerDeck(next));
@@ -229,7 +314,7 @@ describe('the player’s deck', () => {
   });
 
   it('refuses decks that break the rules or use cards the player does not have', () => {
-    const save = newCampaign();
+    const save = oldCampaign();
     const deck = defaultDeck(save);
     expect(() => setDeck(save, deck.slice(0, 39))).toThrow();
     expect(deckIssues(save, deck.slice(0, 39)).problems[0]!.code).toBe('tooFewCards');
@@ -241,7 +326,7 @@ describe('the player’s deck', () => {
   });
 
   it('a built deck that lost a copy in a defeat is filled back up to a legal deck', () => {
-    let save = newCampaign();
+    let save = oldCampaign();
     save = setDeck(save, defaultDeck(save).slice(0, 40));
     const first = playerDeck(save)[0]!;
     // Lose every copy of the first card of the deck.
@@ -264,7 +349,7 @@ describe('the player’s deck', () => {
 
 describe('battles', () => {
   it('captains play without passive or ultimate and with their kingdom’s cards', () => {
-    const save = newCampaign();
+    const save = oldCampaign();
     const setup = battleSetup(save, 'bastion-a', 'arquitecta');
     expect(setup.heroes).toEqual(['arquitecta', 'guardian']);
     expect(setup.seats[0]!.ultimateLocked).toBe(true);
@@ -278,7 +363,7 @@ describe('battles', () => {
   });
 
   it('every defender brings a legal deck of the size of the player’s, a third of it from its kingdom at most', () => {
-    let save = newCampaign();
+    let save = oldCampaign();
     const path = RIVAL_KINGDOMS.flatMap((k) => ['a', 'c', 'b', 'd', 'castillo'].map((x) => `${k}-${x}`));
     for (const id of path) {
       const mine = playerDeck(save);
@@ -294,14 +379,14 @@ describe('battles', () => {
   });
 
   it('gets harder with every hero beaten and with the chosen difficulty', () => {
-    const save = newCampaign();
+    const save = oldCampaign();
     // The first castle gets a softer AI on purpose: its deck already makes it the hardest fight so far.
     expect(rivalTier(save, 'bastion-castillo')).toBeLessThan(rivalTier(save, 'bastion-a'));
     const later = ['bastion-a', 'bastion-c', 'bastion-b', 'bastion-d', 'bastion-castillo'].reduce((acc, id) => win(acc, id), save);
     expect(rivalTier(later, 'alambiques-a')).toBeLessThan(rivalTier(later, 'alambiques-castillo'));
     expect(rivalTier(later, 'alambiques-a')).toBeGreaterThan(rivalTier(save, 'alambiques-a'));
-    expect(rivalTier(newCampaign('historia'), 'bastion-a')).toBeLessThan(rivalTier(save, 'bastion-a'));
-    expect(rivalTier(newCampaign('dificil'), 'bastion-a')).toBeGreaterThan(rivalTier(save, 'bastion-a'));
+    expect(rivalTier(oldCampaign('historia'), 'bastion-a')).toBeLessThan(rivalTier(save, 'bastion-a'));
+    expect(rivalTier(oldCampaign('dificil'), 'bastion-a')).toBeGreaterThan(rivalTier(save, 'bastion-a'));
   });
 
   it('every battle of the campaign plays to the end with the real engine and AI', () => {

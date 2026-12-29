@@ -11,7 +11,7 @@ import type { MatchStats } from '../../game/stats';
 import { faceImg, iconSvg } from '../../ui/assets';
 import { heroCss } from '../../ui/theme';
 import { heroSelectScreen, type HeroSelectMode } from '../heroSelect';
-import { DIVINE_CARDS, getTerritory, type BattleOutcome } from '@cardcraft-castles/campaign';
+import { DIVINE_CARDS, copiesOf, getTerritory, type BattleOutcome } from '@cardcraft-castles/campaign';
 import type { LocalSession } from '../../game/localSession';
 import { cardFace } from '../../ui/card';
 import { attachCardZoom } from '../../ui/cardZoom';
@@ -68,7 +68,7 @@ function keepRecord(o: ResultsOptions, opponent: PlayerId, outcome: 'victory' | 
   );
 }
 
-/** Cards dealt face down after a campaign battle: the territory's rewards, then the Divine card for taking the Crown. */
+/** Cards dealt face down after a campaign battle: the rewards, then the Divine card for taking the Crown. */
 const claimable = (outcome: BattleOutcome): CardId[] => [...outcome.rewards, ...(outcome.divine ? [outcome.divine] : [])];
 
 const heroOfDivine = (cardId: CardId): HeroId => (Object.keys(DIVINE_CARDS) as HeroId[]).find((hero) => DIVINE_CARDS[hero] === cardId)!;
@@ -109,7 +109,7 @@ function campaignSummary(outcome: BattleOutcome, onClaimed: () => void): HTMLEle
     outcome.ally ? h('p.campaign-ally', null, t('campaignRewardHero', { hero: L(getHero(outcome.ally).name) })) : null,
     outcome.awakened ? h('p.campaign-awake', null, t('campaignUltimateAwake')) : null,
     outcome.divine ? h('p.campaign-divine', null, t('campaignDivine', { hero: L(getHero(heroOfDivine(outcome.divine)).name) })) : null,
-    claimable(outcome).length ? rewardReveal(claimable(outcome), onClaimed).el : null,
+    claimable(outcome).length ? rewardReveal(claimable(outcome).map((id) => ({ id, copies: Math.max(1, copiesOf(id)) })), onClaimed).el : null,
     outcome.recovered.length ? [h('h3', null, t('campaignRecovered')), cards(outcome.recovered, true)] : null,
     outcome.lost ? [h('p.campaign-lost', null, t('campaignLost', agree)), cards([outcome.lost])] : null,
   );

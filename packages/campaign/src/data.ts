@@ -78,7 +78,38 @@ export interface Terrain {
 
 export const STARTING_HERO: HeroId = 'arquitecta';
 
-/** Simple commons that do one easy-to-read thing each: six per school. */
+/** What a new campaign starts with: one card per school (build, attack, magic). */
+export const FIRST_CARDS: readonly CardId[] = ['cimientos', 'carga-de-lanceros', 'chispa-arcana'];
+
+/**
+ * The other basic cards, in the order the first victories hand them out on top of the
+ * territory's own rewards. The order is tuned with `pnpm sim`: the first castle needs the strong ones.
+ */
+export const EARLY_CARDS: readonly CardId[] = [
+  'escaramuza',
+  'parapeto',
+  'egida-lunar',
+  'almenas',
+  'lluvia-de-ascuas',
+  'andamio-real',
+  'brote-de-cristal',
+  'carga-de-caballeria',
+  'doble-salva',
+  'cantera-abierta',
+  'zapadores',
+  'hilada-de-piedra',
+  'saetas-negras',
+  'purificacion',
+  'transmutacion',
+];
+
+/** How many early cards each victory adds until they run out (the eighth). */
+export const EARLY_PER_VICTORY = 2;
+
+/**
+ * The basic cards: simple commons that do one easy-to-read thing each, six
+ * per school. Campaigns from before `FIRST_CARDS` started with all of them.
+ */
 export const STARTING_CARDS: readonly CardId[] = [
   'hilada-de-piedra',
   'parapeto',
