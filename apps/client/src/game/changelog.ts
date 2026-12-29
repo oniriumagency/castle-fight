@@ -39,6 +39,48 @@ const cost = (from: number, to: number): LocalizedText => ({ es: `Coste ${from} 
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    id: '2026-12-26',
+    date: { es: '29 de diciembre de 2026', en: 'December 29, 2026' },
+    title: { es: 'Mis Mazos', en: 'My Decks' },
+    lead: {
+      es: 'Construye tus propios mazos desde el menú principal y llévalos a cualquier partida, también online.',
+      en: 'Build your own decks from the main menu and take them into any game, online too.',
+    },
+    sections: [
+      {
+        icon: 'cards',
+        title: { es: 'Tus mazos, siempre a mano', en: 'Your decks, always at hand' },
+        points: [
+          { icon: 'book', text: { es: 'Guarda <b>hasta 12 mazos</b>, cada uno con su nombre y su portada. Se arman con las cartas que has ganado en la Campaña.', en: 'Keep <b>up to 12 decks</b>, each with its name and cover. You build them with the cards you have won in the Campaign.' } },
+          { icon: 'sword', text: { es: 'Al elegir héroe eliges también el mazo: <b>contra la IA</b>, entre <b>dos jugadores</b> y online en <b>Casual</b>.', en: 'When you choose your hero you also choose your deck: <b>against the AI</b>, for <b>two players</b> and online in <b>Casual</b>.' } },
+          { icon: 'scroll', text: { es: '¿Aún no tienes mazo? El <b>mazo recomendado</b> te lo presta el juego.', en: 'No deck yet? The game lends you the <b>recommended deck</b>.' } },
+          { icon: 'hero', text: { es: 'En <b>Clasificado</b> todos siguen con el mazo común.', en: 'In <b>Ranked</b> everyone still plays the common deck.' } },
+        ],
+      },
+    ],
+  },
+  {
+    id: '2026-12-26-campana',
+    date: { es: '29 de diciembre de 2026', en: 'December 29, 2026' },
+    title: { es: 'De tres cartas a un gran mazo', en: 'From three cards to a great deck' },
+    lead: {
+      es: 'Las campañas nuevas empiezan con muy poco y cada victoria se nota mucho más.',
+      en: 'New campaigns start with very little, and every victory counts for much more.',
+    },
+    sections: [
+      {
+        icon: 'scroll',
+        title: { es: 'Un mazo que crece contigo', en: 'A deck that grows with you' },
+        points: [
+          { icon: 'book', text: { es: 'Empiezas con <b>tres cartas distintas</b>, una de cada escuela, y un mazo de 12.', en: 'You start with <b>three different cards</b>, one from each school, and a deck of 12.' } },
+          { icon: 'combo', text: { es: 'Tus primeras ocho victorias dan <b>más cartas nuevas</b>, además del premio de cada territorio.', en: 'Your first eight victories give <b>more new cards</b>, on top of each territory’s own reward.' } },
+          { icon: 'sword', text: { es: 'Al reclamar el premio ves <b>todas las copias</b> que ganas de cada carta.', en: 'When you claim your reward you see <b>every copy</b> you win of each card.' } },
+          { icon: 'hero', text: { es: 'Tu campaña empezada <b>sigue igual</b>, con todas sus cartas.', en: 'A campaign you already started <b>stays as it is</b>, with all its cards.' } },
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-01',
     date: { es: '1 de diciembre de 2026', en: 'December 1, 2026' },
     title: { es: 'Tu mazo, a tu manera', en: 'Your deck, your way' },
@@ -92,7 +134,7 @@ export const CHANGELOG: ChangelogRelease[] = [
         title: { es: 'Solo en tu mazo', en: 'Only in your deck' },
         points: [
           { icon: 'sword', text: { es: 'Tus cartas Divinas entran en tu mazo en cada partida: contra la IA, en línea y en la Campaña. Nadie más las tiene.', en: 'Your Divine cards join your deck in every game: against the AI, online and in the Campaign. Nobody else has them.' } },
-          { icon: 'clock', text: { es: 'Llegan pronto: cada una se baraja entre las primeras 20 cartas de tu mazo.', en: 'They come early: each one is shuffled into the first 20 cards of your deck.' } },
+          { icon: 'clock', text: { es: 'Se barajan al azar con el resto del mazo, como cualquier otra carta.', en: 'They are shuffled at random with the rest of the deck, like any other card.' } },
           { icon: 'scroll', text: { es: 'Si ya tomaste La Corona, la carta de ese héroe ya es tuya.', en: 'If you already took the Crown, that hero’s card is already yours.' } },
         ],
       },

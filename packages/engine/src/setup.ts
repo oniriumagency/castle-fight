@@ -25,8 +25,8 @@ export interface SeatOptions {
   deck?: readonly CardId[];
   /**
    * Cards only this player owns (the Divine cards won in the campaign), one
-   * copy each, added to the deck and shuffled into its first
-   * `EXCLUSIVE_CARD_DEPTH` cards so they show up in a normal game.
+   * copy each, added to the deck and shuffled with the rest: no card has a
+   * reserved place in it.
    */
   exclusiveCards?: readonly CardId[];
   /** Play without the hero's passive (campaign captains). */
@@ -34,9 +34,6 @@ export interface SeatOptions {
   /** No ultimate this game: it neither charges nor can be used. */
   ultimateLocked?: boolean;
 }
-
-/** How deep in the deck an exclusive card is shuffled: it comes up within the first few turns. */
-export const EXCLUSIVE_CARD_DEPTH = 20;
 
 function createPlayer(state: GameState, hero: HeroId, multiplayer: boolean, seat: SeatOptions = {}): PlayerState {
   const rules = state.rules;
@@ -55,7 +52,7 @@ function createPlayer(state: GameState, hero: HeroId, multiplayer: boolean, seat
     resources: emptyResources(rules.resourceStart),
     workers: emptyResources(rules.workerStart),
     hand: [],
-    deck: dealExclusive(state, shuffle(state, base ? base.sort() : buildDeckList(rules)), exclusive),
+    deck: shuffle(state, deckList ? deckList.slice() : buildDeckList(rules)),
     discard: [],
     enchantments: [],
     burn: 0,
@@ -71,15 +68,6 @@ function createPlayer(state: GameState, hero: HeroId, multiplayer: boolean, seat
     schoolsThisTurn: [],
     schoolsLastTurn: [],
   };
-}
-
-/** Puts each exclusive card at a random place among the next `EXCLUSIVE_CARD_DEPTH` draws (the end of the array). */
-function dealExclusive(state: GameState, deck: CardId[], cards: CardId[]): CardId[] {
-  for (const cardId of cards) {
-    const fromTop = randomInt(state, Math.min(EXCLUSIVE_CARD_DEPTH, deck.length + 1));
-    deck.splice(deck.length - fromTop, 0, cardId);
-  }
-  return deck;
 }
 
 /**

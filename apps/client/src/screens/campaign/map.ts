@@ -26,7 +26,9 @@ import {
   defaultDeck,
   markSeen,
   setDeck,
-  STARTING_CARDS,
+  copiesOf,
+  rewardsFor,
+  startingCards,
   awakeningLines,
   battleSetup,
   fallLines,
@@ -334,7 +336,7 @@ export function campaignScreen(after: BattleOutcome | null = null, retry = false
     const terrain = territory.terrain ? getTerrain(territory.terrain) : null;
     const held = s.held[id] ?? [];
 
-    const rewards = territory.rewards.filter((c) => !s.unlocked.includes(c));
+    const rewards = owned ? [] : rewardsFor(s, id);
     const ally = territory.kind === 'castle' && kingdom && !s.allies.includes(kingdom.hero) ? kingdom.hero : null;
 
     const heroPicker = h(
@@ -397,7 +399,7 @@ export function campaignScreen(after: BattleOutcome | null = null, retry = false
                 const face = cardFace(c, { lazy: true });
                 face.title = L(getCard(c).name);
                 attachCardZoom(face, c);
-                return face;
+                return h('div.reward-pick', null, face, h('span.reward-copies', null, `×${copiesOf(c)}`));
               }),
             ),
           )
@@ -455,7 +457,7 @@ export function campaignScreen(after: BattleOutcome | null = null, retry = false
   // The player's deck
   // ---------------------------------------------------------------------------
   /** Reward cards the player has not seen in the editor yet. */
-  const freshCards = (s: CampaignSave): CardId[] => s.unlocked.filter((id) => !STARTING_CARDS.includes(id) && !s.seen.includes(`deck-card:${id}`));
+  const freshCards = (s: CampaignSave): CardId[] => s.unlocked.filter((id) => !startingCards(s).includes(id) && !s.seen.includes(`deck-card:${id}`));
 
   const openDeck = (): DeckEditor | null => {
     if (!save) return null;
@@ -485,7 +487,7 @@ export function campaignScreen(after: BattleOutcome | null = null, retry = false
   const deckTutorial = async (): Promise<void> => {
     if (!save || !deckBuilderOpen(save) || tutorial.tipSeen('deck')) return;
     const button = (): Element | null => el.querySelector('.campaign-deck-btn');
-    const veteran = save.wins > 1;
+    const veteran = save.wins > (save.fewCards ? 2 : 1);
     // Skipping here only skips this guide: the rest of the tutorial is not the player's to lose.
     const coach = createCoach();
     tutorial.markTip('deck');
@@ -500,7 +502,7 @@ export function campaignScreen(after: BattleOutcome | null = null, retry = false
     const editor = document.querySelector('.deck-editor');
     if (!editor) return coach.close();
     const inside = (selector: string) => (): Element | null => editor.querySelector(selector);
-    const freshTile = (): Element | null => editor.querySelector('.deck-tile:has(.deck-tile-new):not(.in)') ?? editor.querySelector('.deck-tile:has(.deck-tile-new)');
+    const freshTile = (): Element | null => editor.querySelector('.deck-tile:has(.deck-tile-new):not(.in)') ?? editor.querySelector('.deck-tile:has(.deck-tile-new):not(.maxed)') ?? editor.querySelector('.deck-tile:not(.maxed)');
     // The deck as it was when the editor opened: once it changes, the player has added (or taken out) a card.
     const counter = (): string => editor.querySelector('.deck-counter')?.textContent ?? '';
     const before = counter();

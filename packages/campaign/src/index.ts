@@ -7,3 +7,4 @@
 export * from './data';
 export * from './progress';
 export * from './dialogues';
+export * from './decks';

@@ -267,6 +267,13 @@ export type RoomClientMessage =
        * one copy of each joins their deck. See `parseDivineCards`.
        */
       divine?: string[];
+      /**
+       * The deck this player built (card ids, copies included), checked with
+       * the deck rules. Everyone plays their own deck when every seat brings
+       * one; if any does not (an old client), all play the common deck, since
+       * the two kinds are not a fair match. Ignored in ranked rooms.
+       */
+      deck?: string[];
       /** Ranked rooms only: the ticket from the queue's `matched`, which says which seat is yours. */
       ticket?: string;
     }
@@ -274,8 +281,8 @@ export type RoomClientMessage =
   | { type: 'resume'; v: number; token: string }
   /** `player` is optional and ignored: the server uses the sender's seat. */
   | { type: 'action'; action: ActionIntent | PlayerAction }
-  /** After the game: ask for another one, optionally with another hero. */
-  | { type: 'rematch'; hero?: HeroChoice }
+  /** After the game: ask for another one, optionally with another hero or deck. */
+  | { type: 'rematch'; hero?: HeroChoice; deck?: string[] }
   | { type: 'emote'; emote: Emote }
   /**
    * Leave for good: frees your seat while waiting, concedes a running game
@@ -304,6 +311,8 @@ export interface SeatInfo {
   left: boolean;
   /** The player asked for a rematch. */
   rematch: boolean;
+  /** The player brought a deck of their own (see `join.deck`). Absent from old servers. */
+  ownDeck?: boolean;
 }
 
 export type ForfeitCause =

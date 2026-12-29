@@ -5,16 +5,19 @@ import {
   createGame,
   getPlayerView,
   redactEvents,
+  type CardId,
   type GameEvent,
   type GameState,
+  type SeatOptions,
   type HeroId,
   type PlayerId,
 } from '@cardcraft-castles/engine';
 import type { PlayerAction } from '@cardcraft-castles/protocol';
 import { settings } from '../app/settings';
-import type { BattleOutcome, BattleSetup } from '@cardcraft-castles/campaign';
+import { aiDeckAgainst, type BattleOutcome, type BattleSetup } from '@cardcraft-castles/campaign';
 import { chooseAiAction, type Difficulty } from './ai';
 import { settleCampaignBattle } from './campaignStore';
+import { ownedCards } from './deckStore';
 import { ownedDivine } from './divineStore';
 import { BaseSession, type MatchSession, type Seat, type SessionKind } from './session';
 
@@ -26,6 +29,8 @@ export interface LocalOptions {
   difficulty?: Difficulty;
   /** A campaign battle: how it is set up and which pending battle it settles. */
   campaign?: CampaignBattle;
+  /** Where the unfinished game is kept. The VR version has its own, so neither one replaces the other's game. */
+  saveKey?: string;
 }
 
 export interface CampaignBattle {
@@ -49,9 +54,9 @@ interface SavedGame {
 const SAVE_KEY = 'cardcraft-castles:local-game';
 const STATS_KEY = 'cardcraft-castles:local-stats';
 
-function readSave(): SavedGame | null {
+function readSave(key: string): SavedGame | null {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     const save = JSON.parse(raw) as SavedGame;
     if (save?.v !== 1 || (save.kind !== 'ai' && save.kind !== 'local') || !save.state || save.state.phase === 'finished') return null;
@@ -59,19 +64,19 @@ function readSave(): SavedGame | null {
     getPlayerView(save.state, 0);
     return save;
   } catch {
-    clearSavedGame();
+    clearSavedGame(key);
     return null;
   }
 }
 
 /** Whether there is an unfinished game on this device to continue. */
-export function hasSavedGame(): boolean {
-  return readSave() !== null;
+export function hasSavedGame(key = SAVE_KEY): boolean {
+  return readSave(key) !== null;
 }
 
-export function clearSavedGame(): void {
+export function clearSavedGame(key = SAVE_KEY): void {
   try {
-    localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem(key);
   } catch {
     // Storage blocked: nothing was saved either.
   }
@@ -100,6 +105,7 @@ export class LocalSession extends BaseSession implements MatchSession {
   private clockTimer: ReturnType<typeof setTimeout> | null = null;
   private aiTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
+  private readonly saveKey: string;
 
   constructor(options: LocalOptions, saved?: SavedGame) {
     super();
@@ -107,6 +113,7 @@ export class LocalSession extends BaseSession implements MatchSession {
     this.seats = options.seats;
     this.difficulty = options.difficulty ?? 'normal';
     this.campaign = options.campaign ?? null;
+    this.saveKey = options.saveKey ?? SAVE_KEY;
     if (saved) {
       this.state = saved.state;
       this.viewer = saved.viewer;
@@ -115,10 +122,10 @@ export class LocalSession extends BaseSession implements MatchSession {
   }
 
   /** The unfinished game saved on this device, ready to play on from where it was left. */
-  static resume(): LocalSession | null {
-    const save = readSave();
+  static resume(saveKey = SAVE_KEY): LocalSession | null {
+    const save = readSave(saveKey);
     if (!save) return null;
-    return new LocalSession({ kind: save.kind, seats: save.seats, difficulty: save.difficulty, ...(save.campaign ? { campaign: save.campaign } : {}) }, save);
+    return new LocalSession({ kind: save.kind, seats: save.seats, difficulty: save.difficulty, saveKey, ...(save.campaign ? { campaign: save.campaign } : {}) }, save);
   }
 
   statsKey(): string {
@@ -127,7 +134,7 @@ export class LocalSession extends BaseSession implements MatchSession {
 
   private save(): void {
     if (this.state.phase === 'finished') {
-      clearSavedGame();
+      clearSavedGame(this.saveKey);
       return;
     }
     const save: SavedGame = {
@@ -141,7 +148,7 @@ export class LocalSession extends BaseSession implements MatchSession {
       savedAt: Date.now(),
     };
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+      localStorage.setItem(this.saveKey, JSON.stringify(save));
     } catch {
       // Storage full or blocked: the game still plays, it just won't survive a reload.
     }
@@ -166,19 +173,29 @@ export class LocalSession extends BaseSession implements MatchSession {
     this.deadline = null;
     this.clockTurn = -1;
     const setup = this.campaign?.setup;
-    // Against the AI the player brings their Divine cards (the campaign setup already has them).
-    // On a shared device nobody does: there is no telling whose they are.
-    const divine = !setup && this.kind === 'ai' ? ownedDivine() : [];
+    const seats = setup?.seats ?? this.quickSeats();
     const { state, events } = createGame({
       seed: randomSeed(),
       heroes: this.seats.map((s) => s.hero),
       // The turn ends on "Ready", so the ultimate can still follow the card.
       rules: { ...setup?.rules, manualEndTurn: true },
-      ...(setup ? { seats: setup.seats } : divine.length ? { seats: [{ exclusiveCards: divine }] } : {}),
+      seats,
       ...(setup?.firstEvent ? { firstEvent: setup.firstEvent } : {}),
     });
     this.state = state;
     this.publish(events);
+  }
+
+  /** What each seat brings to a quick game: built decks only when nobody plays the common one, since the two are no match. */
+  private quickSeats(): SeatOptions[] {
+    // Against the AI the player brings their Divine cards (the campaign setup already has them).
+    // On a shared device nobody does: there is no telling whose they are.
+    const divine = this.kind === 'ai' ? ownedDivine() : [];
+    const mine = this.seats[0]!.deck;
+    const rival = this.kind === 'ai' && mine ? aiDeckAgainst(mine, ownedCards()) : null;
+    const decks = this.seats.map((seat) => (seat.isAi ? rival : seat.deck));
+    const own = decks.every((deck) => deck);
+    return decks.map((deck, i) => ({ ...(own ? { deck: deck! } : {}), ...(i === 0 && divine.length ? { exclusiveCards: divine } : {}) }));
   }
 
   /** Who looks at the screen: always the human against the AI, the player to move on a shared device. */
@@ -278,13 +295,14 @@ export class LocalSession extends BaseSession implements MatchSession {
     this.clockTimer = this.aiTimer = null;
   }
 
-  rematch(heroes?: Partial<Record<PlayerId, HeroId>>): void {
+  rematch(heroes?: Partial<Record<PlayerId, HeroId>>, decks?: Partial<Record<PlayerId, CardId[] | null>>): void {
     // A campaign battle is fought again from the map, not with a rematch.
     if (this.campaign) return;
-    // A new hero for the seats played on this device; the AI keeps its own.
+    // A new hero and deck for the seats played on this device; the AI keeps its own.
     this.seats.forEach((seat, i) => {
-      const hero = heroes?.[i];
-      if (hero && this.isLocal(i)) this.seats[i] = { ...seat, hero };
+      if (!this.isLocal(i)) return;
+      const deck = decks?.[i];
+      this.seats[i] = { ...seat, hero: heroes?.[i] ?? seat.hero, deck: deck === undefined ? seat.deck : (deck ?? undefined) };
     });
     // Free-for-all: the AIs keep three different heroes on the board.
     if (this.seats.length > 2) {

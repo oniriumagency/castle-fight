@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARDS, DEFAULT_RULES, EXCLUSIVE_CARD_DEPTH, applyAction, buildDeckList, createGame, effectiveCost, getPlayerView, isUltimateReady, legalActions } from '../src/index';
+import { CARDS, DEFAULT_RULES, applyAction, buildDeckList, createGame, effectiveCost, getPlayerView, isUltimateReady, legalActions } from '../src/index';
 import type { GameState } from '../src/index';
 import { mustApply } from '../src/testing';
 
@@ -58,7 +58,7 @@ describe('first battle event (campaign terrains)', () => {
   });
 });
 
-/** Divine cards: never in the common deck, one copy for the player who won it, early in the deck. */
+/** Divine cards: never in the common deck, one copy for the player who won it, shuffled like any other card. */
 describe('exclusive cards (Divine)', () => {
   const divine = CARDS.filter((c) => c.rarity === 'divina').map((c) => c.id);
 
@@ -67,20 +67,30 @@ describe('exclusive cards (Divine)', () => {
     expect(buildDeckList(DEFAULT_RULES).some((id) => divine.includes(id))).toBe(false);
   });
 
-  it('joins only its owner’s deck, once, within the first draws', () => {
+  it('joins only its owner’s deck, once', () => {
     for (let seed = 0; seed < 40; seed++) {
       const { state } = createGame({ seed, heroes: ['arquitecta', 'guardian'], seats: [{ exclusiveCards: ['plano-de-la-corona', 'plano-de-la-corona'] }] });
       const p0 = state.players[0];
       const all = [...p0.deck, ...p0.hand.map((c) => c.cardId)];
       expect(all.filter((id) => id === 'plano-de-la-corona')).toHaveLength(1);
       expect(all).toHaveLength(buildDeckList(DEFAULT_RULES).length + 1);
-      // Drawn from the end of the deck: in the hand already or among the next draws.
-      const fromTop = p0.hand.some((c) => c.cardId === 'plano-de-la-corona') ? 0 : p0.deck.length - p0.deck.lastIndexOf('plano-de-la-corona');
-      expect(p0.hand.length + fromTop).toBeLessThanOrEqual(EXCLUSIVE_CARD_DEPTH);
       expect(p0.deckList).toContain('plano-de-la-corona');
       const p1 = state.players[1];
       expect([...p1.deck, ...p1.hand.map((c) => c.cardId)]).not.toContain('plano-de-la-corona');
     }
+  });
+
+  it('is shuffled like any other card: it can land anywhere in the deck', () => {
+    const games = 2000;
+    const quarters = [0, 0, 0, 0];
+    for (let seed = 0; seed < games; seed++) {
+      const { state } = createGame({ seed, heroes: ['arquitecta', 'guardian'], seats: [{ exclusiveCards: ['plano-de-la-corona'] }] });
+      const p0 = state.players[0];
+      // In draw order: the opening hand, then the deck from its end.
+      const order = [...p0.hand.map((c) => c.cardId), ...p0.deck.slice().reverse()];
+      quarters[Math.floor((order.indexOf('plano-de-la-corona') / order.length) * 4)]!++;
+    }
+    for (const n of quarters) expect(Math.abs(n / games - 0.25)).toBeLessThan(0.05);
   });
 
   it('adds to a campaign deck too, and rejects unknown ids', () => {

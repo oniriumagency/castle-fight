@@ -48,7 +48,7 @@
 /* Left: nickname, game modes and the rest. Right: the title above a fan of showcase cards. */
 .menu-screen {
   display: flex;
-  align-items: center;
+  align-items: safe center;
   justify-content: center;
   gap: clamp(28px, 6vw, 110px);
   padding: max(16px, var(--safe-t)) max(16px, var(--safe-r)) max(16px, var(--safe-b)) max(16px, var(--safe-l));
@@ -534,6 +534,13 @@
 /* With the mode choice the panel has one more row: a shorter portrait keeps it from scrolling. */
 .hero-detail:has(.mode-row) .hero-portrait {
   max-height: min(30vh, 130px);
+}
+
+/* On a short window it goes: the hero is already in the grid, and every option stays in view. */
+@media (max-height: 740px) {
+  .hero-detail:has(.mode-row) .hero-portrait {
+    display: none;
+  }
 }
 
 .option-row {
@@ -1148,6 +1155,26 @@ input.shake {
   font-size: 1.45em;
   line-height: 0.8;
   font-weight: 700;
+}
+
+/* Phones in landscape: names only, so every mode fits without scrolling. */
+@media (max-height: 440px) and (orientation: landscape) {
+  .modes {
+    gap: 6px;
+  }
+
+  .mode-btn {
+    padding: 5px 10px;
+  }
+
+  .mode-icon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .mode-text small {
+    display: none;
+  }
 }
 
 /* Phone in landscape with the browser bar still showing: everything fits without scrolling. */
