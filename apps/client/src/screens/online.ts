@@ -8,6 +8,7 @@ import { setScreenName } from '../app/reportContext';
 import { modal, show, type Screen } from '../app/router';
 import { battlefield } from '../app/stage';
 import { audio } from '../fx/audio';
+import { deckCards, lastChoice } from '../game/deckStore';
 import { ownedDivine } from '../game/divineStore';
 import { OnlineSession, online } from '../net/online';
 import { iconSvg } from '../ui/assets';
@@ -33,8 +34,12 @@ export function joinOnline(roomId: string, hero: HeroId | 'random', ticket?: str
   }
   const ranked = !!ticket;
   const back = (): void => flow.lobby(ranked ? 'ranked' : undefined);
-  // Ranked plays the common deck: Divine cards only join casual games.
-  const connection = online.joinRoom(roomId, { nickname: nickname(), hero, ...(ticket ? { ticket } : { divine: ownedDivine() }) });
+  // Ranked plays the common deck: built decks and Divine cards only join casual games.
+  const connection = online.joinRoom(roomId, {
+    nickname: nickname(),
+    hero,
+    ...(ticket ? { ticket } : { divine: ownedDivine(), deck: deckCards(lastChoice('online')) ?? undefined }),
+  });
   const session = new OnlineSession(connection);
   let opened = false;
 
@@ -42,6 +47,8 @@ export function joinOnline(roomId: string, hero: HeroId | 'random', ticket?: str
     if (opened) return;
     opened = true;
     cleanup();
+    // Someone in the room brought no deck (an older version of the game): the server gave everyone the common one.
+    if (!ranked && session.room?.seats.some((s) => s && !s.ownDeck)) toast(t('deckAllCommon'), 'info', 6000);
     // Duels and free-for-all rooms share the board; it sizes itself to the seats.
     flow.board(session);
   });

@@ -1,4 +1,4 @@
-import { HEROES, type HeroId, type PlayerId } from '@cardcraft-castles/engine';
+import { HEROES, type CardId, type HeroId, type PlayerId } from '@cardcraft-castles/engine';
 import type { Emote, HeroChoice, PlayerAction, RoomInfo } from '@cardcraft-castles/protocol';
 import { OnlineClient, roomIdFromUrl, type RoomConnection } from '@cardcraft-castles/protocol/client';
 import { BaseSession, type MatchSession, type Presence, type Seat } from '../game/session';
@@ -114,10 +114,10 @@ export class OnlineSession extends BaseSession implements MatchSession {
     // The server owns the clock.
   }
 
-  rematch(heroes?: Partial<Record<PlayerId, HeroId>>): void {
+  rematch(heroes?: Partial<Record<PlayerId, HeroId>>, decks?: Partial<Record<PlayerId, CardId[] | null>>): void {
     if (this.spectator) return;
     const hero: HeroChoice | undefined = heroes?.[this.seat];
-    this.connection.rematch(hero);
+    this.connection.rematch(hero, decks?.[this.seat] ?? undefined);
   }
 
   emote(emote: string): void {

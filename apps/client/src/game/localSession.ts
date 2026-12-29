@@ -5,16 +5,19 @@ import {
   createGame,
   getPlayerView,
   redactEvents,
+  type CardId,
   type GameEvent,
   type GameState,
+  type SeatOptions,
   type HeroId,
   type PlayerId,
 } from '@cardcraft-castles/engine';
 import type { PlayerAction } from '@cardcraft-castles/protocol';
 import { settings } from '../app/settings';
-import type { BattleOutcome, BattleSetup } from '@cardcraft-castles/campaign';
+import { aiDeckAgainst, type BattleOutcome, type BattleSetup } from '@cardcraft-castles/campaign';
 import { chooseAiAction, type Difficulty } from './ai';
 import { settleCampaignBattle } from './campaignStore';
+import { ownedCards } from './deckStore';
 import { ownedDivine } from './divineStore';
 import { BaseSession, type MatchSession, type Seat, type SessionKind } from './session';
 
@@ -166,19 +169,29 @@ export class LocalSession extends BaseSession implements MatchSession {
     this.deadline = null;
     this.clockTurn = -1;
     const setup = this.campaign?.setup;
-    // Against the AI the player brings their Divine cards (the campaign setup already has them).
-    // On a shared device nobody does: there is no telling whose they are.
-    const divine = !setup && this.kind === 'ai' ? ownedDivine() : [];
+    const seats = setup?.seats ?? this.quickSeats();
     const { state, events } = createGame({
       seed: randomSeed(),
       heroes: this.seats.map((s) => s.hero),
       // The turn ends on "Ready", so the ultimate can still follow the card.
       rules: { ...setup?.rules, manualEndTurn: true },
-      ...(setup ? { seats: setup.seats } : divine.length ? { seats: [{ exclusiveCards: divine }] } : {}),
+      seats,
       ...(setup?.firstEvent ? { firstEvent: setup.firstEvent } : {}),
     });
     this.state = state;
     this.publish(events);
+  }
+
+  /** What each seat brings to a quick game: built decks only when nobody plays the common one, since the two are no match. */
+  private quickSeats(): SeatOptions[] {
+    // Against the AI the player brings their Divine cards (the campaign setup already has them).
+    // On a shared device nobody does: there is no telling whose they are.
+    const divine = this.kind === 'ai' ? ownedDivine() : [];
+    const mine = this.seats[0]!.deck;
+    const rival = this.kind === 'ai' && mine ? aiDeckAgainst(mine, ownedCards()) : null;
+    const decks = this.seats.map((seat) => (seat.isAi ? rival : seat.deck));
+    const own = decks.every((deck) => deck);
+    return decks.map((deck, i) => ({ ...(own ? { deck: deck! } : {}), ...(i === 0 && divine.length ? { exclusiveCards: divine } : {}) }));
   }
 
   /** Who looks at the screen: always the human against the AI, the player to move on a shared device. */
@@ -278,13 +291,14 @@ export class LocalSession extends BaseSession implements MatchSession {
     this.clockTimer = this.aiTimer = null;
   }
 
-  rematch(heroes?: Partial<Record<PlayerId, HeroId>>): void {
+  rematch(heroes?: Partial<Record<PlayerId, HeroId>>, decks?: Partial<Record<PlayerId, CardId[] | null>>): void {
     // A campaign battle is fought again from the map, not with a rematch.
     if (this.campaign) return;
-    // A new hero for the seats played on this device; the AI keeps its own.
+    // A new hero and deck for the seats played on this device; the AI keeps its own.
     this.seats.forEach((seat, i) => {
-      const hero = heroes?.[i];
-      if (hero && this.isLocal(i)) this.seats[i] = { ...seat, hero };
+      if (!this.isLocal(i)) return;
+      const deck = decks?.[i];
+      this.seats[i] = { ...seat, hero: heroes?.[i] ?? seat.hero, deck: deck === undefined ? seat.deck : (deck ?? undefined) };
     });
     // Free-for-all: the AIs keep three different heroes on the board.
     if (this.seats.length > 2) {

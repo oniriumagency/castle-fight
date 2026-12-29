@@ -2,7 +2,7 @@
  * Runtime checks shared by the server (which never trusts what it receives)
  * and the client (which can validate a nickname before sending it).
  */
-import { getCard, isCardId, isHeroId, type CardId, type PlayerId } from '@cardcraft-castles/engine';
+import { getCard, isCardId, isHeroId, isLegalDeck, type CardId, type PlayerId } from '@cardcraft-castles/engine';
 import {
   EMOTES,
   LIMITS,
@@ -108,6 +108,16 @@ export function parseDivineCards(raw: unknown): CardId[] {
 }
 
 /**
+ * A deck a player built, or `null` when it breaks the deck rules (size,
+ * copies, unknown or Divine cards). As with Divine cards, the server cannot
+ * tell whether the player really owns them.
+ */
+export function parseDeck(raw: unknown): CardId[] | null {
+  if (!Array.isArray(raw) || !raw.every((id): id is string => typeof id === 'string')) return null;
+  return isLegalDeck(raw) ? raw.slice() : null;
+}
+
+/**
  * Parse one room message from the wire. Unknown fields are dropped, so what
  * comes out is exactly the typed message. Returns `null` for anything else.
  */
@@ -125,6 +135,7 @@ export function parseRoomClientMessage(text: string): RoomClientMessage | null {
       if (typeof raw.v !== 'number' || typeof raw.nickname !== 'string' || !isHeroChoice(raw.hero)) return null;
       if (raw.pid !== undefined && !isPlayerId(raw.pid)) return null;
       const divine = parseDivineCards(raw.divine);
+      const deck = parseDeck(raw.deck);
       if (raw.ticket !== undefined && (typeof raw.ticket !== 'string' || raw.ticket.length > 64)) return null;
       return {
         type: 'join',
@@ -133,6 +144,7 @@ export function parseRoomClientMessage(text: string): RoomClientMessage | null {
         hero: raw.hero,
         ...(raw.pid === undefined ? {} : { pid: raw.pid }),
         ...(divine.length ? { divine } : {}),
+        ...(deck ? { deck } : {}),
         ...(raw.ticket === undefined ? {} : { ticket: raw.ticket as string }),
       };
     }
@@ -143,9 +155,11 @@ export function parseRoomClientMessage(text: string): RoomClientMessage | null {
       const action = parseActionIntent(raw.action);
       return action ? { type: 'action', action } : null;
     }
-    case 'rematch':
+    case 'rematch': {
       if (raw.hero !== undefined && !isHeroChoice(raw.hero)) return null;
-      return raw.hero === undefined ? { type: 'rematch' } : { type: 'rematch', hero: raw.hero };
+      const deck = parseDeck(raw.deck);
+      return { type: 'rematch', ...(raw.hero === undefined ? {} : { hero: raw.hero }), ...(deck ? { deck } : {}) };
+    }
     case 'emote':
       return isEmote(raw.emote) ? { type: 'emote', emote: raw.emote } : null;
     case 'leave':

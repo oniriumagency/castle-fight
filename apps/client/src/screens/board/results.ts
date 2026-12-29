@@ -167,12 +167,14 @@ export function showResults(o: ResultsOptions): void {
   // Rematch: the players on this device choose their heroes again first (the full hero screen, over the board).
   const mine = seats.filter((seat) => o.session.isLocal(seat)).sort((x, y) => x - y);
   const mode: HeroSelectMode = o.session.kind === 'online' ? 'online' : o.session.kind === 'local' ? 'local' : multi ? 'ffa' : 'ai';
-  const askRematch = (heroes: HeroId[]): void => {
+  const askRematch = (heroes: HeroId[], decks: (CardId[] | null)[]): void => {
     const picks: Partial<Record<PlayerId, HeroId>> = {};
+    const brought: Partial<Record<PlayerId, CardId[] | null>> = {};
     mine.forEach((seat, i) => {
       if (heroes[i]) picks[seat] = heroes[i];
+      brought[seat] = decks[i] ?? null;
     });
-    o.session.rematch(picks);
+    o.session.rematch(picks, brought);
     if (o.session.kind === 'online') {
       rematchBtn.disabled = true;
       rematchNote.textContent = multi ? t('waitingOthers') : t('waitingOpponent', { who: o.name(seats[1]) });
@@ -187,9 +189,9 @@ export function showResults(o: ResultsOptions): void {
     };
     const screen = heroSelectScreen(mode, undefined, {
       initial: mine.map((seat) => o.view.players[seat].hero),
-      onPick: (heroes) => {
+      onPick: (heroes, decks) => {
         close();
-        askRematch(heroes);
+        askRematch(heroes, decks);
       },
       onBack: close,
     });

@@ -1,5 +1,5 @@
 import { tutorial } from '../game/tutorial';
-import { HEROES, type HeroId } from '@cardcraft-castles/engine';
+import { HEROES, type CardId, type HeroId } from '@cardcraft-castles/engine';
 import { INVITE_PARAM } from '@cardcraft-castles/protocol';
 import { toast } from '../app/dom';
 import { t } from '../app/i18n';
@@ -13,6 +13,7 @@ import type { MatchSession, Seat } from '../game/session';
 import type { BattleOutcome } from '@cardcraft-castles/campaign';
 import { campaignScreen } from './campaign/map';
 import { boardScreen } from './board/board';
+import { decksScreen } from './decks';
 import { heroSelectScreen, type HeroSelectMode } from './heroSelect';
 import { lobbyScreen, type OnlineTab } from './lobby';
 import { menuScreen } from './menu';
@@ -61,33 +62,41 @@ export const flow = {
     void import('./ranked').then((m) => m.rankedSearch(hero));
   },
 
+  /** "My decks": build and keep decks. */
+  decks(): void {
+    setRoomInUrl(null);
+    setScreenName('decks');
+    show(decksScreen());
+  },
+
   heroSelect(mode: HeroSelectMode, roomId?: string): void {
     setRoomInUrl(mode === 'online' && roomId ? roomId : null);
     setScreenName(`heroSelect (${mode})`);
     show(heroSelectScreen(mode, roomId));
   },
 
-  startAi(hero: HeroId, opponent: HeroId | 'random', difficulty: Difficulty): void {
+  /** `deck`: the one the player built; the common one without it. */
+  startAi(hero: HeroId, opponent: HeroId | 'random', difficulty: Difficulty, deck?: CardId[] | null): void {
     setRoomInUrl(null);
     const level = t(difficulty);
     const session = new LocalSession({
       kind: 'ai',
       difficulty,
       seats: [
-        { nickname: nickname(t('you')), hero },
+        { nickname: nickname(t('you')), hero, ...(deck ? { deck } : {}) },
         { nickname: t('aiName', { level }), hero: opponent === 'random' ? randomHero(hero) : opponent, isAi: true },
       ],
     });
     flow.board(session);
   },
 
-  startLocal(heroes: [HeroId, HeroId]): void {
+  startLocal(heroes: [HeroId, HeroId], decks: (CardId[] | null)[] = []): void {
     setRoomInUrl(null);
     const session = new LocalSession({
       kind: 'local',
       seats: [
-        { nickname: nickname(t('player1')), hero: heroes[0] },
-        { nickname: t('player2'), hero: heroes[1] },
+        { nickname: nickname(t('player1')), hero: heroes[0], ...(decks[0] ? { deck: decks[0] } : {}) },
+        { nickname: t('player2'), hero: heroes[1], ...(decks[1] ? { deck: decks[1] } : {}) },
       ],
     });
     flow.board(session);
@@ -99,7 +108,7 @@ export const flow = {
   },
 
   /** You against two AIs with random heroes, on the full board. */
-  startFfa(hero: HeroId, difficulty: Difficulty): void {
+  startFfa(hero: HeroId, difficulty: Difficulty, deck?: CardId[] | null): void {
     setRoomInUrl(null);
     const level = t(difficulty);
     const first = randomHero(hero);
@@ -108,7 +117,7 @@ export const flow = {
       kind: 'ai',
       difficulty,
       seats: [
-        { nickname: nickname(t('you')), hero },
+        { nickname: nickname(t('you')), hero, ...(deck ? { deck } : {}) },
         { nickname: t('ffaAiName', { n: 1, level }), hero: first, isAi: true },
         { nickname: t('ffaAiName', { n: 2, level }), hero: second, isAi: true },
       ],

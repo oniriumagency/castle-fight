@@ -83,6 +83,8 @@ export interface SeatRecord {
   timeouts: number;
   /** Divine cards the player brings (from `join`); absent when none. */
   divine?: CardId[];
+  /** The deck the player built (from `join` or `rematch`); absent when they brought none. */
+  deck?: CardId[];
 }
 
 /** Everything a room stores. One record, so each change is a single write. */
@@ -243,13 +245,13 @@ export class RoomCore<S> {
     switch (message.type) {
       case 'join':
         if (this.record.ranked) return this.joinRanked(socket, message.v, message.hero, message.ticket, message.pid);
-        return this.join(socket, message.v, message.nickname, message.hero, message.pid, message.divine);
+        return this.join(socket, message.v, message.nickname, message.hero, message.pid, message.divine, message.deck);
       case 'resume':
         return this.resume(socket, message.v, message.token);
       case 'action':
         return this.act(socket, message.action as ActionIntent);
       case 'rematch':
-        return this.rematch(socket, message.hero);
+        return this.rematch(socket, message.hero, message.deck);
       case 'emote':
         return this.emote(socket, message.emote);
       case 'leave':
@@ -365,6 +367,7 @@ export class RoomCore<S> {
         reconnectBy: s.reconnectBy,
         left: s.left,
         rematch: s.rematch,
+        ownDeck: !!s.deck,
       };
     };
     return {
@@ -412,7 +415,7 @@ export class RoomCore<S> {
   // Messages
   // -------------------------------------------------------------------------
 
-  private join(socket: S, version: number, nickname: string, hero: HeroChoice, pid?: string, divine?: string[]): void {
+  private join(socket: S, version: number, nickname: string, hero: HeroChoice, pid?: string, divine?: string[], deck?: string[]): void {
     if (!this.checkVersion(socket, version)) return;
     const room = this.record;
     if (this.host.seatOf(socket) !== null) return this.error(socket, 'alreadySeated', 'You already have a seat');
@@ -436,6 +439,7 @@ export class RoomCore<S> {
       rematch: false,
       timeouts: 0,
       ...(divine?.length ? { divine: parseDivineCards(divine) } : {}),
+      ...(deck ? { deck } : {}),
     };
     this.dirty = true;
     this.host.setSeat(socket, seat);
@@ -549,7 +553,7 @@ export class RoomCore<S> {
     }
   }
 
-  private rematch(socket: S, hero: HeroChoice | undefined): void {
+  private rematch(socket: S, hero: HeroChoice | undefined, deck: string[] | undefined): void {
     const seat = this.host.seatOf(socket);
     if (seat === null) return this.error(socket, 'notSeated', 'Take a seat first');
     const room = this.record;
@@ -561,6 +565,7 @@ export class RoomCore<S> {
     }
     me.rematch = true;
     if (hero !== undefined) me.choice = hero;
+    if (deck) me.deck = deck;
     this.dirty = true;
     if (others.every((s) => s!.rematch)) this.startGame();
     else this.broadcastRoom();
@@ -657,13 +662,18 @@ export class RoomCore<S> {
     );
     // In a rematch the player after the winner starts (the loser, in a duel).
     const winner = room.ending?.winner ?? null;
+    // A built deck beats the common one almost every time, so they never meet: either everyone brings theirs or nobody plays it.
+    const ownDecks = !room.ranked && seats.every((s) => s.deck);
     const { state, events } = createGame({
       seed: this.host.randomSeed(),
       heroes,
       ...(winner === null ? {} : { firstPlayer: (winner + 1) % seats.length }),
       rules: { turnSeconds: room.timings.turnSeconds, manualEndTurn: true, ...(room.twilight === false ? { twilightRound: 0 } : {}) },
-      // Each player's Divine cards join their own deck only.
-      ...(seats.some((s) => s.divine?.length) ? { seats: seats.map((s) => (s.divine?.length ? { exclusiveCards: parseDivineCards(s.divine) } : {})) } : {}),
+      seats: seats.map((s) => ({
+        ...(ownDecks ? { deck: s.deck! } : {}),
+        // Each player's Divine cards join their own deck only.
+        ...(s.divine?.length ? { exclusiveCards: parseDivineCards(s.divine) } : {}),
+      })),
     });
     seats.forEach((s, i) => {
       s.hero = heroes[i]!;
@@ -728,9 +738,14 @@ export class RoomCore<S> {
   /** `seat` null: a spectator's view. */
   private sendState(socket: S, seat: PlayerId | null, events: GameEvent[], resumed: boolean): void {
     const game = this.record.game!;
+    const view = getPlayerView(game, seat);
+    // What each player put in their deck is theirs to know.
+    view.players.forEach((p, i) => {
+      if (i !== seat) delete p.deckList;
+    });
     this.host.send(socket, {
       type: 'state',
-      view: getPlayerView(game, seat),
+      view,
       events: redactEvents(events, seat),
       deadline: this.record.clock?.deadline ?? null,
       now: this.host.now(),

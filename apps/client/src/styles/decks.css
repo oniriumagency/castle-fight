@@ -1,0 +1,286 @@
+/* "My decks" and the deck row of the hero screen. */
+
+.decks-screen {
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, rgb(16 11 7 / 82%), rgb(16 11 7 / 62%));
+  --c-construccion: #e0a94a;
+  --c-asalto: #e36b5a;
+  --c-arcano: #6fd3f0;
+}
+
+.decks-screen .s-construccion { --sc: var(--c-construccion); }
+.decks-screen .s-asalto { --sc: var(--c-asalto); }
+.decks-screen .s-arcano { --sc: var(--c-arcano); }
+
+.decks-collection {
+  margin: 0 0 0 auto;
+  color: var(--muted);
+  text-align: right;
+}
+
+.decks-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  width: min(1180px, 100%);
+  margin: 0 auto;
+  padding: 0 max(18px, var(--safe-r)) max(18px, var(--safe-b)) max(18px, var(--safe-l));
+}
+
+.decks-lead {
+  max-width: 70ch;
+  margin: 0 0 16px;
+  font-size: 1.05rem;
+}
+
+.decks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 16px;
+}
+
+.deck-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+}
+
+.deck-box h2 {
+  overflow: hidden;
+  margin: 0;
+  color: var(--gold);
+  font-size: 1.15rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.deck-box-open {
+  position: relative;
+  height: 130px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--gold-d);
+  border-radius: 8px;
+  background: #281e17;
+  cursor: pointer;
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+
+.deck-box-open:hover,
+.deck-box-open:focus-visible {
+  outline: none;
+  border-color: var(--gold-l);
+  box-shadow: 0 0 20px color-mix(in srgb, var(--hero) 60%, transparent);
+}
+
+.deck-box-open img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 20%;
+}
+
+.deck-box-count {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 1px 10px;
+  border: 1px solid var(--gold-d);
+  border-radius: 999px;
+  background: rgb(16 11 7 / 85%);
+  color: var(--gold-l);
+  font-size: 0.95rem;
+}
+
+.deck-box-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.deck-box-actions .btn {
+  min-height: 40px;
+}
+
+.deck-box-actions .btn:not(.icon-only) {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 8px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.deck-box-actions .btn.icon-only {
+  flex: none;
+  width: 40px;
+  min-width: 40px;
+  padding: 0;
+}
+
+.deck-box-new {
+  align-items: center;
+  justify-content: center;
+  min-height: 170px;
+  border: 2px dashed var(--gold-d);
+  border-radius: 10px;
+  background: rgb(32 24 19 / 60%);
+  color: var(--gold);
+  font-family: var(--display);
+  font-size: 1.05rem;
+  cursor: pointer;
+  transition: border-color 0.18s, background 0.18s;
+}
+
+.deck-box-new span {
+  font-size: 2.6rem;
+  line-height: 1;
+}
+
+.deck-box-new:hover,
+.deck-box-new:focus-visible {
+  outline: none;
+  border-color: var(--gold-l);
+  background: rgb(58 46 30 / 75%);
+}
+
+/* The deck row of the hero screen. */
+.deck-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 12px;
+  border: 1px solid var(--gold-d);
+  border-radius: 8px;
+  background: rgb(0 0 0 / 30%);
+  color: var(--ink);
+  font-family: var(--text);
+  font-size: 1.05rem;
+  letter-spacing: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.deck-pick:hover,
+.deck-pick:focus-visible {
+  outline: none;
+  border-color: var(--gold-l);
+}
+
+.deck-pick .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--gold);
+}
+
+.deck-pick strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.deck-pick small {
+  flex: none;
+  color: var(--muted);
+}
+
+.deck-pick-change {
+  flex: none;
+  margin-left: auto;
+  color: var(--gold);
+}
+
+.deck-fixed {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--text);
+  font-size: 1rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.deck-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.deck-option {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 2px;
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgb(0 0 0 / 30%);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.deck-option small {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.deck-option:hover,
+.deck-option:focus-visible {
+  outline: none;
+  border-color: var(--gold);
+}
+
+.deck-option[aria-pressed='true'] {
+  border-color: var(--gold-l);
+  background: rgb(227 182 86 / 16%);
+}
+
+/* Phones in landscape. */
+@media (max-height: 560px) {
+  .decks-lead {
+    margin-bottom: 10px;
+    font-size: 0.95rem;
+  }
+
+  .decks-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(215px, 100%), 1fr));
+    gap: 10px;
+  }
+
+  .deck-box {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .deck-box-open {
+    height: 84px;
+  }
+
+  .deck-pick-row > span {
+    display: none;
+  }
+
+  .deck-pick {
+    min-height: 36px;
+    font-size: 0.95rem;
+  }
+}
+
+@media (max-width: 700px) {
+  .decks-screen .screen-head {
+    flex-wrap: wrap;
+  }
+
+  .decks-collection {
+    flex-basis: 100%;
+    text-align: left;
+  }
+}

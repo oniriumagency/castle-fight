@@ -39,6 +39,27 @@ const cost = (from: number, to: number): LocalizedText => ({ es: `Coste ${from} 
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    id: '2026-12-26',
+    date: { es: '26 de diciembre de 2026', en: 'December 26, 2026' },
+    title: { es: 'Mis Mazos', en: 'My Decks' },
+    lead: {
+      es: 'Construye tus propios mazos desde el menú principal y llévalos a cualquier partida, también online.',
+      en: 'Build your own decks from the main menu and take them into any game, online too.',
+    },
+    sections: [
+      {
+        icon: 'cards',
+        title: { es: 'Tus mazos, siempre a mano', en: 'Your decks, always at hand' },
+        points: [
+          { icon: 'book', text: { es: 'Guarda <b>hasta 12 mazos</b>, cada uno con su nombre y su portada. Se arman con las cartas que has ganado en la Campaña.', en: 'Keep <b>up to 12 decks</b>, each with its name and cover. You build them with the cards you have won in the Campaign.' } },
+          { icon: 'sword', text: { es: 'Al elegir héroe eliges también el mazo: <b>contra la IA</b>, entre <b>dos jugadores</b> y online en <b>Casual</b>.', en: 'When you choose your hero you also choose your deck: <b>against the AI</b>, for <b>two players</b> and online in <b>Casual</b>.' } },
+          { icon: 'scroll', text: { es: '¿Aún no tienes mazo? El <b>mazo recomendado</b> te lo presta el juego.', en: 'No deck yet? The game lends you the <b>recommended deck</b>.' } },
+          { icon: 'hero', text: { es: 'En <b>Clasificado</b> todos siguen con el mazo común.', en: 'In <b>Ranked</b> everyone still plays the common deck.' } },
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-01',
     date: { es: '1 de diciembre de 2026', en: 'December 1, 2026' },
     title: { es: 'Tu mazo, a tu manera', en: 'Your deck, your way' },
