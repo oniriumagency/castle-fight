@@ -40,8 +40,8 @@ export function offlineCache(): Plugin {
         const rel = relative(outDir, path).split(sep).join('/');
         if (SKIP.test(rel)) continue;
         const rev = createHash('sha256').update(await readFile(path)).digest('hex').slice(0, 12);
-        // The page is asked for (and saved) by the folder's own address.
-        const entry: [string, string] = [rel === 'index.html' ? './' : rel, rev];
+        // Pages are asked for (and saved) by their folder's own address: `./` and `vr/`.
+        const entry: [string, string] = [rel === 'index.html' ? './' : rel.replace(/\/index\.html$/, '/'), rev];
         (LATER.test(rel) ? later : core).push(entry);
       }
       const template = await readFile(join(config.root, 'sw/sw.js'), 'utf8');
