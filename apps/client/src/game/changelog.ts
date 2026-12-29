@@ -55,9 +55,9 @@ export const CHANGELOG: ChangelogRelease[] = [
           { icon: 'sword', text: { es: 'Al elegir héroe eliges también el mazo: <b>contra la IA</b>, entre <b>dos jugadores</b> y online en <b>Casual</b>.', en: 'When you choose your hero you also choose your deck: <b>against the AI</b>, for <b>two players</b> and online in <b>Casual</b>.' } },
           { icon: 'scroll', text: { es: '¿Aún no tienes mazo? El <b>mazo recomendado</b> te lo presta el juego.', en: 'No deck yet? The game lends you the <b>recommended deck</b>.' } },
           { icon: 'hero', text: { es: 'En <b>Clasificado</b> todos siguen con el mazo común.', en: 'In <b>Ranked</b> everyone still plays the common deck.' } },
-          ],
-        },
-      ],
+        ],
+      },
+    ],
   },
   {
     id: '2026-12-26-campana',
